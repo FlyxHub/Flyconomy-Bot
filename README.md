@@ -649,6 +649,7 @@ which is the wrong place to advertise a command nobody else can run.
 | `$adjust <id> <wallet\|bank\|flx> <amount>` | Adds to a member's balance, taking the ID itself or a mention. A negative amount removes, and is refused if it would take the balance below zero. |
 | `$reset <member>` | Deletes a member's account, resetting them to a new player. Clears their `resetme` history too, so their next self-reset seeds the full starting bank again. |
 | `$purge <id>` | Deletes a user ID from every table, taking the ID itself or a mention. Use this for a row whose ID no longer resolves to a member, which `$reset` cannot take. |
+| `$wipe confirm` | The yearly reset: deletes every account and all history, and puts the market, lottery, and jackpot back to a fresh install. Only the published guide's message record is kept. Without `confirm` it only explains itself. Back up the database file first, and restart the bot afterwards to clear any game still open in memory. |
 | `$sync` | Republishes slash commands to Discord. Run this after adding or renaming a command. |
 | `$draw` | Runs a lottery draw immediately instead of waiting for the schedule. |
 | `$pot <amount>` | Sets the lottery pot to an exact amount, and reports what it was. For cutting back a pot inflated by abuse. |

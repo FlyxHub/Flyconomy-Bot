@@ -170,6 +170,54 @@ class TestAdminCommands:
 
         assert "does not have an account" in ctx.last.lower()
 
+    async def test_wipe_does_nothing_without_confirm(self, db, settings, ctx):
+        cog = Admin(FakeAdminBot(db, settings))
+        await db.add_wallet(BOB, 5_000)
+
+        await cog.wipe.callback(cog, ctx)
+
+        assert await db.find_account(BOB) is not None
+        assert "$wipe confirm" in ctx.last
+
+    async def test_wipe_leaves_a_fresh_install_but_keeps_the_guide(
+        self, db, settings, ctx, tmp_path
+    ):
+        cog = Admin(FakeAdminBot(db, settings))
+        await db.add_wallet(BOB, 5_000)
+        await db.add_wallet(ALICE, 5_000)
+        # A row in every table, seeded ones included, so a table the wipe
+        # misses or fails to reseed shows up as a difference from a fresh file.
+        async with db._transaction() as conn:
+            async with conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            ) as cursor:
+                tables = [row[0] for row in await cursor.fetchall()]
+            for table in tables:
+                await conn.execute(f'INSERT OR IGNORE INTO "{table}" DEFAULT VALUES')
+            await conn.execute("UPDATE market SET price = 1, regime = 'bull', regime_ticks = 9")
+            await conn.execute("UPDATE lottery SET pot = 777")
+
+        async def dump(database: Database) -> dict[str, list[tuple[object, ...]]]:
+            out = {}
+            for table in tables:
+                async with database._db.execute(f'SELECT * FROM "{table}"') as cursor:  # noqa: S608
+                    out[table] = [tuple(row) for row in await cursor.fetchall()]
+            return out
+
+        guide_before = (await dump(db))["guide"]
+        await cog.wipe.callback(cog, ctx, "confirm")
+
+        fresh = await Database.connect(tmp_path / "fresh.db")
+        try:
+            expected = await dump(fresh)
+        finally:
+            await fresh.close()
+        after = await dump(db)
+        assert after.pop("guide") == guide_before
+        expected.pop("guide")
+        assert after == expected
+        assert "3 account(s)" in ctx.last  # two members plus the filler row
+
     async def test_purge_deletes_by_raw_id(self, db, settings, ctx):
         cog = Admin(FakeAdminBot(db, settings))
         await db.add_wallet(BOB, 5_000)
