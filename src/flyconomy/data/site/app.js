@@ -33,13 +33,13 @@ function put(node, content) {
   const text = markup(content);
   if (!node || node._drawn === text) return;
   const held = node.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-  const rolling = [...node.querySelectorAll(".shot:has(video)")];
+  const shots = [...node.querySelectorAll(".shot")].map(shot => [shot, shot.querySelector("video")?.paused === false]);
   const was = new Map(REDUCED ? [] : [...node.querySelectorAll("[data-f]")].map(n => [n.dataset.f, n.offsetTop]));
   node.innerHTML = node._drawn = text;
-  // A picture that was moving carries on, rather than starting over.
-  for (const shot of rolling) {
-    const now = node.querySelector(`.shot[data-shot="${shot.dataset.shot}"]`);
-    if (now) { now.replaceWith(shot); shot.lastChild.play().catch(() => {}); }
+  // A picture stays the one it was, so that one on the move carries on.
+  for (const [shot, moving] of shots) {
+    node.querySelector(`.shot[data-shot="${shot.dataset.shot}"]`)?.replaceWith(shot);
+    if (moving) shot.querySelector("video").play().catch(() => {});
   }
   // A list keeps its rows: one that moved slides there, and a new one drops in.
   if (was.size) for (const n of node.querySelectorAll("[data-f]")) {
@@ -172,7 +172,7 @@ document.addEventListener("click", async e => {
   const button = e.target.closest("[data-act]");
   if (!button || button.disabled) return;
   button.disabled = true;
-  roll(shotIn(button), POINTS);
+  roll(shotIn(button), true, true);
   try { await act(button.dataset.act); }
   catch (error) { toast(error.message); }
   finally { button.disabled = false; draw(); }
@@ -196,43 +196,50 @@ const avatar = (id, name, big = "") => html`<i class="avatar ${big}" style="--c:
 // a few cut-outs the games play with. They are decoration: the words are beside them.
 const VERSION = new URL(document.currentScript.src).search;
 const picture = name => `/site/${name}.webp${VERSION}`;
-const shot = name => html`<figure class="shot" data-shot="${name}" aria-hidden="true"><img src="${picture(name)}" alt="" width="1200" height="750" decoding="async"></figure>`;
+const POINTS = matchMedia("(hover: hover)").matches;
+const MOVES = !REDUCED && !navigator.connection?.saveData;
+const shot = name => html`<figure class="shot" data-shot="${name}" aria-hidden="true"><img src="${picture(name)}" alt="" width="1200" height="750" decoding="sync">${MOVES ? html`<video src="${picture(name).replace(".webp", ".mp4")}" muted playsinline preload="none"></video>` : ""}</figure>`;
 const poster = (to, name, title, sub, live = false, wide = false) => html`<a class="poster ${wide ? "wide-one" : ""}" href="${to}" data-k="poster${to}">${shot(name)}<span><b>${title}</b><small class="${live ? "live" : ""}">${sub}</small></span></a>`;
-// A clip starts and ends on its still, so one that is let go of plays out and is
-// then taken away without a jump.
-function roll(shot, loop) {
-  if (REDUCED || navigator.connection?.saveData || !shot) return;
-  let video = shot.querySelector("video");
-  if (!video) {
-    video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, src: picture(shot.dataset.shot).replace(".webp", ".mp4") });
-    video.onplaying = () => video.classList.add("on");
-    video.onerror = () => video.remove();
-    video.onended = () => { video.classList.remove("on"); setTimeout(() => video.ended && video.remove(), 300); };
-    shot.append(video);
-  }
-  video.loop = loop;
+// A clip is its movement, a pause of HOLD seconds, and the movement backwards. So
+// it plays to the pause and waits there, and turning round at any point is a jump
+// to the same frame in the other half.
+const HOLD = .5;
+const turn = video => (video.duration - HOLD) / 2;
+function roll(shot, on, again = false) {
+  const video = shot?.querySelector("video");
+  if (!video || (video.on === on && !again)) return;
+  video.on = on;
+  const at = video.currentTime;
+  if (!on && !at) return video.pause();  // It never got going.
+  if (again || video.ended) video.currentTime = 0;
+  else if (on ? at > turn(video) + HOLD : at <= turn(video) + HOLD) video.currentTime = video.duration - Math.min(at, on ? at : turn(video));
   video.play().catch(() => {});
 }
-const POINTS = matchMedia("(hover: hover)").matches;
+// These do not bubble, so they are caught on the way down.
+const watch = (event, does) => document.addEventListener(event, e => { if (e.target.matches?.(".shot video")) does(e.target); }, true);
+// The clip waits for its still, or a page of them would load ahead of the pictures.
+if (POINTS && MOVES) document.addEventListener("load", e => { if (e.target.matches?.(".shot img")) e.target.nextElementSibling.preload = "auto"; }, true);
+watch("playing", video => video.classList.add("on"));
+watch("timeupdate", video => { if (video.on && video.currentTime >= turn(video)) video.pause(); });
+watch("ended", video => video.classList.remove("on"));
 const FRAMED = ".poster, .offer, .banner";
 const shotIn = target => target.closest?.(FRAMED)?.querySelector(".shot");
 if (POINTS) {
   document.addEventListener("pointerover", e => roll(shotIn(e.target), true));
-  document.addEventListener("pointerout", e => { if (!e.target.closest?.(FRAMED)?.contains(e.relatedTarget)) rest(shotIn(e.target)); });
+  document.addEventListener("pointerout", e => { if (!e.target.closest?.(FRAMED)?.contains(e.relatedTarget)) roll(shotIn(e.target), false); });
 } else {
-  // Nothing to point with, so the picture nearest the middle of the screen plays once.
+  // Nothing to point with, so it is the picture nearest the middle of the screen.
   let middle = null, waiting = 0;
   const look = () => {
     const far = shot => { const r = shot.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2); };
     const next = [...document.querySelectorAll(".shot")].filter(shot => far(shot) < innerHeight / 3).sort((a, b) => far(a) - far(b))[0];
-    if (next?.dataset.shot !== middle) roll(next, false);
-    middle = next?.dataset.shot ?? null;
+    if (next !== middle) roll(middle, false);
+    roll(middle = next, true);
   };
   addEventListener("scroll", () => { clearTimeout(waiting); waiting = setTimeout(look, 180); }, { passive: true });
 }
 document.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) roll(shotIn(e.target), true); });
-document.addEventListener("focusout", e => rest(shotIn(e.target)));
-function rest(shot) { const video = shot?.querySelector("video"); if (video) video.loop = false; }
+document.addEventListener("focusout", e => roll(shotIn(e.target), false));
 // The top of a page, in the sky: its name, a line about it, and whatever goes opposite.
 const hero = (title, about = "", side = "") => put($("hero"), html`<div class="hero"><div><h1>${title}</h1><p id="odds">${about}</p></div>${side}</div>`);
 const isMe = id => id === me().id;

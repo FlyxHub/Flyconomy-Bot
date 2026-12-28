@@ -5,9 +5,9 @@ a violet dusk with one gold lamp, which is the light over the site's city.
 
 Leave the names out to render all of them, which takes about half an hour on a
 GPU. Every scene in CLIPS makes two files: ``name.webp``, a still, and
-``name.mp4``, a few seconds of it moving that start and end on that same still,
-so the page can start and stop one without a jump. The cut-outs the games play
-with are stills only. ``--quick`` renders small, rough and every eighth frame,
+``name.mp4``, about a second of it moving from that still, a pause, and the same
+backwards, so the page can play it, hold it, and turn it round at any point. The cut-outs the games play
+with are stills only. ``--quick`` renders small, rough and every sixth frame,
 to look at a change; it writes a strip of frames and no clip. Needs ffmpeg.
 
 A new game needs a scene in SCENES here and its name in SITE_CLIPS in
@@ -24,7 +24,9 @@ args = sys.argv[sys.argv.index("--") + 1 :]
 QUICK = "--quick" in args
 OUT, *ONLY = [a for a in args if not a.startswith("--")]
 W, H, CUT, SAMPLES = (600, 375, 210, 40) if QUICK else (1200, 750, 420, 256)
-CLIP_W, CLIP_H, CLIP_SAMPLES, FPS = 800, 500, 72, 30
+CLIP_W, CLIP_H, CLIP_SAMPLES, FPS = 960, 600, 64, 60
+# How long a clip waits before it goes back. HOLD in app.js is the same.
+HOLD = 0.5
 D, TAU = math.radians, math.tau
 FONTS = "C:/Windows/Fonts/"
 BRAND, SERIF, SYMBOL, SANS = (
@@ -682,6 +684,12 @@ def ease(t, a, b):
     return t * t * t * (t * (6 * t - 15) + 10)
 
 
+def quick(t, a, b):
+    """Off at once and slow to settle, for what answers a pointer."""
+    t = 1 - (1 - min(1, max(0, (t - a) / (b - a)))) ** 1.7
+    return t * t * (3 - 2 * t)
+
+
 def there_and_back(t, a, b, c, d):
     return ease(t, a, b) - ease(t, c, d)
 
@@ -830,8 +838,8 @@ def dice():
 def blackjack():
     card("A", "♠", ink(), (-0.52, 0.12, 0.02), (0, 0, D(14)))
     k = group([card("K", "♥", crimson(), (0, 0, 0), (0, 0, 0))], (0.42, -0.06, 0.05), (0, 0, D(-9)))
-    move(k, "location", lambda t: (0, 0, 0.95 * there_and_back(t, 0.05, 0.35, 0.6, 0.92)))
-    move(k, "rotation_euler", lambda t: (0, TAU * ease(t, 0.12, 0.86), 0))
+    move(k, "location", lambda t: (0, 0, 0.95 * there_and_back(t, 0, 0.42, 0.5, 1)))
+    move(k, "rotation_euler", lambda t: (0, TAU * ease(t, 0.06, 0.94), 0))
     for i, c in enumerate(("#121118", "#a10f1c", "#121118", "#ece4d3")):
         chip(c, (1.72, 0.72, 0.062 + i * 0.125), (i - 3) * 0.7 + 0.12)
     return (0.55, -4.7, 4.5), (0.42, 0.02, 0.1), 52, 5
@@ -874,13 +882,14 @@ def roulette():
             ball(0.075, (0.72 * math.cos(a), 0.72 * math.sin(a), 1.02), gold()),
         ]  # fmt: skip
     wheel = group(parts, (0, 0, 0), (0, 0, 0.1))
-    move(wheel, "rotation_euler", lambda t: (0, 0, TAU * ease(t, 0, 1)))
+    spin = lambda t: TAU * 0.6 * quick(t, 0, 1)
+    move(wheel, "rotation_euler", lambda t: (0, 0, spin(t)))
     b = ball(0.082, (0, 0, 0), ivory())
 
     # It circles the rim against the wheel, then drops into the pocket it left.
     def run(t):
-        a = -1.36 + TAU * ease(t, 0, 1) - 4 * TAU * ease(t, 0.02, 0.8)
-        out = there_and_back(t, 0.02, 0.2, 0.55, 0.78)
+        a = -1.36 + spin(t) - 2 * TAU * quick(t, 0, 0.8)
+        out = there_and_back(t, 0, 0.2, 0.5, 0.78)
         skip = 0.09 * hop(t, 0.74, 0.82) + 0.04 * hop(t, 0.82, 0.88)
         r = 1.7 + 0.8 * out
         return (r * math.cos(a), r * math.sin(a), 0.2 + 0.26 * out + skip)
@@ -891,8 +900,8 @@ def roulette():
 
 def mines():
     g = mine_ball()
-    move(g, "rotation_euler", lambda t: (D(5) * math.sin(TAU * t), D(9) * math.sin(TAU * t), 0.5 * math.sin(TAU * t)))  # fmt: skip
-    move(g, "location", lambda t: (0, 0, 0.1 * math.sin(TAU * t)))
+    move(g, "rotation_euler", lambda t: (0, D(5) * math.sin(TAU * t), TAU * quick(t, 0, 1)))  # fmt: skip
+    move(g, "location", lambda t: (0, 0, 0.14 * quick(t, 0, 0.8)))
     for i in range(7):
         z = 0.02 + i * 0.03
         ring(0.13, 0.042, (0.9 + i * 0.24, -0.5 - 0.06 * i, 0.13 - z * 0.2), dark(),
@@ -927,7 +936,7 @@ def mine_ball(at=(0, 0, 1.72)):
     q = v.to_track_quat("Z", "Y").to_euler()
     parts += [cyl(0.15, 0.08, v * 1.16, steel(), 0.02, q, 64), ball(0.1, v * 1.2, lamp)]
     s = lamp.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"]
-    move(s, "default_value", lambda t: 1.2 + 9 * (hop(t, 0.12, 0.3) + hop(t, 0.42, 0.6) + hop(t, 0.72, 0.9)))  # fmt: skip
+    move(s, "default_value", lambda t: 1.2 + 9 * (hop(t, 0.05, 0.3) + hop(t, 0.35, 0.6) + ease(t, 0.65, 0.8)))  # fmt: skip
     return group(parts, at)
 
 
@@ -949,9 +958,9 @@ def slots():
         for e in (-0.53, 0.53):
             parts.append(ring(R, 0.014, (e, 0, 0), gold(), (0, D(90), 0)))
         g = group(parts, (x, 0.85, 1.4))
-        stop = 0.5 + r * 0.17
+        stop = 0.52 + r * 0.19
         move(g, "rotation_euler", lambda t, r=r, b=stop: (
-            TAU * (2 + r) * ease(t, 0.0, b) - D(5) * hop(t, b - 0.015, b + 0.09), 0, 0))  # fmt: skip
+            TAU * (1 + r) * quick(t, 0, b) - D(5) * hop(t, b - 0.015, b + 0.09), 0, 0))  # fmt: skip
     face = cube((6.4, 0.3, 2.85), (0, -0.42, 1.4), violet(), 0.09)
     face.modifiers.remove(face.modifiers["w"])
     holes = [
@@ -1044,11 +1053,11 @@ def launch():
     flame = fire()
     flame.location = (0, 0, -0.34)
     ship = group([*rocket(), flame], (0, 0, 0.98), (0, 0, D(-8)), 0.62)
-    up = lambda t: there_and_back(t, 0.12, 0.42, 0.56, 0.9)
-    burn = lambda t: there_and_back(t, 0.04, 0.12, 0.88, 0.94)
+    up = lambda t: ease(t, 0.06, 1)
+    burn = lambda t: ease(t, 0, 0.14)
     shake = lambda t: burn(t) * (1 - up(t) * 0.7) * 0.012
     move(ship, "location", lambda t: (shake(t) * math.sin(t * 290), 0, 0.78 * up(t) + shake(t) * math.sin(t * 370)))  # fmt: skip
-    move(ship, "rotation_euler", lambda t: (0, D(3.5) * math.sin(TAU * t) * up(t), D(70) * up(t)))
+    move(ship, "rotation_euler", lambda t: (0, D(3.5) * math.sin(math.pi * t) * up(t), D(70) * up(t)))
     flicker = lambda t: 0.9 + 0.12 * math.sin(t * 310) + 0.08 * math.sin(t * 530)
     move(flame, "scale", lambda t: (0.02 + burn(t) * 0.95, 0.02 + burn(t) * 0.95, 0.02 + burn(t) * flicker(t)))  # fmt: skip
     lamp = bpy.data.lights.new("burn", "POINT")
@@ -1078,7 +1087,7 @@ def heist():
     for i in range(24):
         a = (i + 0.5) * TAU / 24
         door.append(cyl(0.05, 0.05, (1.67 * math.cos(a), 1.67 * math.sin(a), 0.1), chrome(), 0.014, n=6))
-    turn = lambda t: there_and_back(t, 0.03, 0.36, 0.72, 0.98)
+    turn = lambda t: quick(t, 0, 0.62)
     for i in range(8):
         a = (i + 0.5) * TAU / 8
         u = Vector((math.cos(a), math.sin(a), 0))
@@ -1086,7 +1095,7 @@ def heist():
         bolt = group([cyl(0.062, 0.78, (0, 0, 0), chrome(), 0.02, (0, D(90), 0), 64)],
                      u * 1.42 + Vector((0, 0, 0.25)), (0, 0, a))  # fmt: skip
         door.append(bolt)
-        move(bolt, "location", lambda t, u=u: tuple(-0.3 * there_and_back(t, 0.18, 0.36, 0.72, 0.88) * u))
+        move(bolt, "location", lambda t, u=u: tuple(-0.3 * ease(t, 0.2, 0.5) * u))
     grip = [(0.034, 0.5), (0.045, 0.56), (0.052, 0.9), (0.06, 1.02), (0.05, 1.1), (0, 1.12)]
     wheel = [
         ring(0.7, 0.05, (0, 0, 0), chrome()),
@@ -1108,7 +1117,7 @@ def heist():
     # It hangs from its left edge, and comes open far enough to see the gold.
     leaf = group(door, (2.02, 0, 0))
     hinge = group([leaf], (-2.02, 0, 0))
-    move(hinge, "rotation_euler", lambda t: (0, -D(24) * there_and_back(t, 0.36, 0.52, 0.56, 0.72), 0))
+    move(hinge, "rotation_euler", lambda t: (0, -D(27) * quick(t, 0.42, 1), 0))
     wall = mat("wall", "#26232f", 0.5, 0.42, bump=0.08, scale=5)
     rest = [
         hinge,
@@ -1159,15 +1168,15 @@ def derby():
     # Heels up, which is the way round that keeps the luck in.
     shoe.rotation_euler = (D(-90), 0, math.pi)
     g = group([shoe], (0, 0.1, 1.42), (0, 0, D(-20)))
-    move(g, "rotation_euler", lambda t: (0, 0, TAU * ease(t, 0, 1)))
+    move(g, "rotation_euler", lambda t: (0, 0, TAU * quick(t, 0, 1)))
     move(g, "location", lambda t: (0, 0, 0.16 * math.sin(math.pi * min(1, max(0, t))) ** 2))
     return (0.5, -6.6, 1.9), (0.02, 0.1, 1.3), 48, 4.5
 
 
 def coinflip():
     g = group([coin((0, 0, 0), (D(90), 0, 0), 1.12)], (0, 0, 1.24), (0, 0, D(-22)))
-    move(g, "location", lambda t: (0, 0, land(t, 0.06, 0.66, 0.85)))
-    move(g, "rotation_euler", lambda t: (-2 * TAU * ease(t, 0.02, 0.7), 0, 0))
+    move(g, "location", lambda t: (0, 0, land(t, 0, 0.62, 0.85)))
+    move(g, "rotation_euler", lambda t: (-2 * TAU * quick(t, 0, 0.72), 0, 0))
     return (0.6, -6.6, 2.0), (0.02, 0, 1.42), 48, 5
 
 
@@ -1176,12 +1185,12 @@ def flyxcoin():
     for i in range(7):
         c = coin((rnd.uniform(-0.05, 0.05) - 0.72, rnd.uniform(-0.04, 0.04) + 0.42, 0.11 + i * 0.196), (0, 0, i))
     top = c
-    move(top, "location", lambda t: (0, 0, land(t, 0.3, 0.72, 0.8)))
-    move(top, "rotation_euler", lambda t: (TAU * ease(t, 0.3, 0.74), 0, 0))
+    move(top, "location", lambda t: (0, 0, land(t, 0.1, 0.6, 0.8)))
+    move(top, "rotation_euler", lambda t: (TAU * ease(t, 0.1, 0.62), 0, 0))
     for i in range(3):
         coin((rnd.uniform(-0.04, 0.04) + 1.42, 0.6, 0.11 + i * 0.196), (0, 0, i * 2))
     g = group([coin((0, 0, 0), (D(82), 0, 0))], (0.6, -0.72, 1.0), (0, 0, D(-12)))
-    move(g, "rotation_euler", lambda t: (0, 0, TAU * ease(t, 0, 0.72)))
+    move(g, "rotation_euler", lambda t: (0, 0, TAU * quick(t, 0, 0.8)))
     return (0.9, -6.4, 2.6), (0.22, 0, 0.92), 48, 5
 
 
@@ -1236,7 +1245,7 @@ def war():
     swing = lambda t: there_and_back(t, 0.02, 0.3, 0.32, 0.46) + 0.1 * hop(t, 0.46, 0.62)
     for s, y in ((-1, 0), (1, 0.12)):
         g = group([o for o in new(sword) if o.parent is None], (s * 1.12, y, 0.72), (0, -s * D(33), 0))
-        move(g, "rotation_euler", lambda t, s=s: (0, s * D(27) * swing(t), 0))
+        move(g, "rotation_euler", lambda t, s=s: (0, s * D(19) * swing(t), 0))
         move(g, "location", lambda t, s=s: (s * 0.12 * swing(t), 0, 0))
     # Where they meet, a spark.
     spark = mat("spark", "#ffd27a", 0, 0.5, emit=60)
@@ -1385,26 +1394,44 @@ def miner():
         cube((0.05, 0.02, 0.13), (0, 0.302, 0), steel(), 0.006)
 
     stand = group([group([o for o in new(pick) if o.parent is None], (0, 0, 0), (D(90), 0, 0))])
-    # It turns about the hands, low on the haft, and comes down on the seam.
+    # It turns about the hands, low on the haft: back, then down into the rock,
+    # where it stays.
     stand.children[0].location = (0, 0, 2.45)
     g = group([stand], (1.12, 0.1, 0.62), (0, D(-31), D(8)))
-    back = lambda t: there_and_back(t, 0.03, 0.4, 0.42, 0.56) - 0.05 * hop(t, 0.56, 0.7)
-    move(g, "rotation_euler", lambda t: (0, D(42) * back(t), 0))
+    hit = 0.42
+    blow = lambda t: min(1, max(0, (t - 0.28) / (hit - 0.28))) ** 2
+    back = lambda t: ease(t, 0, 0.27) * (1 - blow(t))
+    move(g, "rotation_euler", lambda t: (0, D(34) * back(t) - D(15) * blow(t) + D(2) * hop(t, hit, hit + 0.14), 0))
     move(g, "location", lambda t: (0.1 * back(t), 0, 0.22 * back(t)))
     ore = mat("ore", "#37333f", 0.1, 0.62, bump=0.5, scale=8, mix="#1f1c28")
+    struck = []
     nugget = mat("nugget", "#e8a838", 1, 0.24, bump=0.25, scale=6)
     for i, (x, y, r) in enumerate(((-1.42, 0.35, 0.82), (-0.45, 0.9, 0.62), (-2.25, 0.9, 0.6), (-0.42, -0.25, 0.36),
                                    (1.75, 0.8, 0.4), (2.2, 0.2, 0.24))):  # fmt: skip
-        chisel(r, 20 + i, ore, 20, (x, y, r * 0.52), (1.1, 1, 0.86))
+        o = chisel(r, 20 + i, ore, 20, (x, y, r * 0.52), (1.1, 1, 0.86))
+        struck += [o] if i == 0 else []
     rnd = random.Random(3)
     for i, (x, y, z, r) in enumerate(((-1.18, -0.42, 0.62, 0.2), (-1.72, -0.36, 0.42, 0.17), (-0.86, -0.1, 0.92, 0.17),
                                       (-1.42, -0.5, 0.2, 0.14), (-0.86, -0.62, 0.12, 0.17), (0.12, -0.45, 0.12, 0.15),
                                       (0.62, -0.1, 0.1, 0.12), (-2.1, 0.32, 0.6, 0.17), (1.3, -0.5, 0.09, 0.11))):  # fmt: skip
-        chisel(r, 50 + i, nugget, 13, (x, y, z), (1.1, 1, 0.9))
-    at = lambda t: max(0, (t - 0.55) / 0.36)
+        o = chisel(r, 50 + i, nugget, 13, (x, y, z), (1.1, 1, 0.9))
+        struck += [o] if i in (0, 1, 2, 3) else []
+    # The rock jumps like a block that has been hit, and a coin comes out of the
+    # top, spinning, to hang there with its face to the camera.
+    move(group(struck), "location", lambda t: (0, 0, 0.1 * hop(t, hit, hit + 0.16)))
+
+    def pop(t):
+        u = min(1, max(0, (t - hit) / (1 - hit))) - 1
+        return 1 + 2.6 * u**3 + 1.6 * u**2
+
+    c = group([coin((0, 0, 0), (D(90), 0, 0), 0.45)], (-1.6, 0.05, 0.45), (0, 0, D(-8)))
+    move(c, "location", lambda t: (0, 0, 1.95 * pop(t)))
+    move(c, "rotation_euler", lambda t: (0, 0, 2 * TAU * quick(t, hit - 0.05, 1)))
+    move(c, "scale", lambda t: (float(t > hit),) * 3)
+    at = lambda t: max(0, (t - hit) / 0.5)
     for i in range(16):
         a, up, s = rnd.uniform(-2.6, 0.2), rnd.uniform(1.4, 2.8), rnd.uniform(0.03, 0.075)
-        o = chisel(s, 80 + i, nugget if i % 3 else ore, 9, (-0.98, -0.1, 1.05))
+        o = chisel(s, 80 + i, nugget if i % 3 else ore, 9, (-1.3, -0.2, 1.05))
         out = rnd.uniform(0.6, 1.6)
         fly = lambda t, a=a, u=up, f=out: (f * math.cos(a) * at(t), f * math.sin(a) * at(t) * 0.7, u * at(t) - 3.9 * at(t) ** 2)
         move(o, "location", fly)
@@ -1412,9 +1439,9 @@ def miner():
         move(o, "scale", lambda t: (max(0, min(1, at(t) * 40) * (1 - at(t) ** 6)),) * 3)
     flash = bpy.data.lights.new("flash", "POINT")
     flash.color, flash.energy, flash.shadow_soft_size = (1, 0.7, 0.3), 0, 0.1
-    link("flash", flash, (-0.95, -0.7, 1.3))
-    move(flash, "energy", lambda t: 110 * hop(t, 0.54, 0.7))
-    return (0.5, -7.6, 2.4), (0.0, 0.2, 1.62), 41, 5
+    link("flash", flash, (-1.3, -0.7, 1.3))
+    move(flash, "energy", lambda t: 110 * hop(t, hit - 0.01, hit + 0.18))
+    return (0.1, -7.6, 2.4), (-0.4, 0.2, 1.62), 41, 5
 
 
 def padlock():
@@ -1425,8 +1452,8 @@ def padlock():
     loop = group([tube([(x + 0.5, y, z) for x, y, z in legs], 0.125, chrome())], (-0.5, 0, 1.4))
     for x in (-0.5, 0.5):
         ring(0.135, 0.024, (x, 0, 1.462), gold())
-    move(loop, "location", lambda t: (0, 0, 0.3 * there_and_back(t, 0.3, 0.42, 0.72, 0.82)))
-    move(loop, "rotation_euler", lambda t: (0, 0, D(38) * there_and_back(t, 0.38, 0.56, 0.58, 0.74)))
+    move(loop, "location", lambda t: (0, 0, 0.3 * quick(t, 0.32, 0.6)))
+    move(loop, "rotation_euler", lambda t: (0, 0, D(38) * quick(t, 0.45, 1)))
     plug = [
         lathe([(0, 0.05), (0.2, 0.05), (0.21, 0.04), (0.21, 0)], gold(), smooth=False),
         cube((0.045, 0.24, 0.4), (0, 0, 0.12), gold(), 0.01),
@@ -1441,7 +1468,7 @@ def padlock():
         Matrix.Translation((0, -0.32, 0.72)) @ Matrix.Rotation(D(90), 4, "X")
     )
     key = group([group(plug, (0, 0, 0), (0, 0, D(0)))], (0, -0.32, 0.72), (D(90), 0, 0))
-    move(key.children[0], "rotation_euler", lambda t: (0, 0, -D(90) * there_and_back(t, 0.06, 0.28, 0.82, 0.97)))
+    move(key.children[0], "rotation_euler", lambda t: (0, 0, -D(90) * quick(t, 0, 0.4)))
     return (2.3, -5.8, 2.3), (0.05, -0.1, 1.18), 48, 5
 
 
@@ -1477,7 +1504,7 @@ def hall():
         thick = lambda s: oval(0.036 + 0.03 * math.sin(math.pi * s), 0.05 + 0.03 * math.sin(math.pi * s))
         cup.append(sweep(along, thick, gold(), 160, rot=(D(90), 0, 0)))
     g = group(cup, (0, 0, 0), (0, 0, D(5)))
-    move(g, "rotation_euler", lambda t: (0, 0, math.pi * ease(t, 0, 1)))
+    move(g, "rotation_euler", lambda t: (0, 0, math.pi * quick(t, 0, 1)))
     lathe([(0.86, 0), (0.86, 0.05), (0.8, 0.09), (0.74, 0.32), (0.74, 0.4), (0.7, 0.43), (0, 0.43)], black(), smooth=False)
     ring(0.742, 0.014, (0, 0, 0.36), gold())
     return (0.9, -7, 2.4), (0, 0, 1.42), 50, 5
@@ -1521,25 +1548,27 @@ def scissors():
 
 
 #: What moves, and for how many seconds.
+#: Each scene that moves, how many seconds it takes, and how much of its movement
+#: is worth showing: what comes after is things lying still.
 CLIPS = {
-    "derby": (derby, 3),
-    "heist": (heist, 4.6),
-    "blackjack": (blackjack, 2.8),
-    "mines": (mines, 3.2),
-    "crash": (launch, 4.4),
-    "roulette": (roulette, 4.4),
-    "slots": (slots, 3),
-    "jackpot": (jackpot, 2.6),
-    "war": (war, 2.8),
-    "coinflip": (coinflip, 2.4),
-    "dice": (dice, 2.4),
-    "rps": (rps, 3),
-    "lottery": (lottery, 2.8),
-    "tictactoe": (tictactoe, 2.6),
-    "flyxcoin": (flyxcoin, 3),
-    "miner": (miner, 2.8),
-    "security": (padlock, 3.6),
-    "hall": (hall, 3),
+    "derby": (derby, 0.9, 1),
+    "heist": (heist, 1.3, 1),
+    "blackjack": (blackjack, 0.9, 1),
+    "mines": (mines, 1, 1),
+    "crash": (launch, 1, 1),
+    "roulette": (roulette, 1.4, 1),
+    "slots": (slots, 1.2, 1),
+    "jackpot": (jackpot, 1, 0.94),
+    "war": (war, 0.9, 0.68),
+    "coinflip": (coinflip, 0.9, 0.94),
+    "dice": (dice, 0.9, 0.86),
+    "rps": (rps, 1.1, 0.88),
+    "lottery": (lottery, 0.9, 0.96),
+    "tictactoe": (tictactoe, 0.9, 0.96),
+    "flyxcoin": (flyxcoin, 1, 0.94),
+    "miner": (miner, 1.1, 1),
+    "security": (padlock, 1, 1),
+    "hall": (hall, 0.9, 1),
 }
 CUTOUTS = {
     "rocket": sprite,
@@ -1559,8 +1588,9 @@ def area(at, to, size, power, color=(1, 1, 1), size_y=None):
     link("a", l, at, (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler())
 
 
-def film(name, frames):
-    """Render the scene's movement and make the clip of it."""
+def film(name, frames, share):
+    """Render the scene's movement and make the clip of it: there, a moment's
+    stop, and back again."""
     r = bpy.context.scene.render
     folder = os.path.join(tempfile.gettempdir(), "flyconomy-studio", name)
     shutil.rmtree(folder, ignore_errors=True)
@@ -1568,10 +1598,10 @@ def film(name, frames):
     for target, attr, f in MOVES:
         # One frame either side as well, for the blur at both ends.
         for i in range(-1, frames + 2):
-            setattr(target, attr, f(i / frames))
+            setattr(target, attr, f(min(1, i / frames) * share))
             target.keyframe_insert(attr, frame=i)
     s = bpy.context.scene
-    s.frame_start, s.frame_end, s.frame_step = 0, frames - 1, 8 if QUICK else 1
+    s.frame_start, s.frame_end, s.frame_step = 0, frames, 6 if QUICK else 1
     r.use_motion_blur, r.motion_blur_shutter = True, 0.45
     r.resolution_x, r.resolution_y = (320, 200) if QUICK else (CLIP_W, CLIP_H)
     s.cycles.samples = 24 if QUICK else CLIP_SAMPLES
@@ -1588,8 +1618,9 @@ def film(name, frames):
         ffmpeg += ["-vf", f"tile=5x{math.ceil(len(shots) / 5)}", os.path.join(OUT, name + "-strip.png")]
     else:
         ffmpeg += ["-i", os.path.join(folder, "%04d.png"), "-c:v", "libx264", "-preset", "veryslow"]
-        ffmpeg += ["-crf", "25", "-tune", "animation", "-pix_fmt", "yuv420p"]
-        ffmpeg += ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709"]
+        ffmpeg += ["-crf", "27", "-g", "20", "-pix_fmt", "yuv420p"]
+        back = f"split[a][b];[a]tpad=stop_mode=clone:stop_duration={HOLD}[a];[b]reverse[b];[a][b]concat"
+        ffmpeg += ["-vf", back + ",scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709"]
         ffmpeg += ["-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart"]
         ffmpeg += [os.path.join(OUT, name + ".mp4")]
     subprocess.run(ffmpeg, check=True)
@@ -1658,7 +1689,7 @@ def shoot(name):
     l.new(shiny.outputs[0], mix.inputs[1])
     l.new(seen.outputs[0], mix.inputs[2])
     l.new(mix.outputs[0], n["World Output"].inputs[0])
-    scene, seconds = (CUTOUTS[name], 0) if cut else CLIPS[name]
+    scene, seconds, share = (CUTOUTS[name], 0, 1) if cut else CLIPS[name]
     frm, to, lens, stop = scene()
     if name in ("heads", "tails"):
         area((-1.5, -9, 5), to, 5, 260, (1, 0.97, 0.92))
@@ -1693,7 +1724,7 @@ def shoot(name):
         setattr(target, attr, f(0))
     bpy.ops.render.render(write_still=True)
     if seconds:
-        film(name, round(seconds * FPS))
+        film(name, round(seconds * FPS), share)
 
 
 for name in ONLY or [*CLIPS, *CUTOUTS]:

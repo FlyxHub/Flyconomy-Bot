@@ -180,15 +180,16 @@ aside h2 { padding-bottom: 12px; font-size: 16px; }
 
 /* -------------------------------------------------------------- pictures
    Every one is lit like the city: violet, with one gold lamp. Pointing at
-   one sets it moving: a clip fades in over the still it starts from. */
+   one sets it moving: a clip takes over from the still it starts on. */
 .shot { position: relative; width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--black); }
 .shot > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.shot video { opacity: 0; transition: opacity .2s; }
+.shot[data-shot="miner"] > * { object-position: 32%; }
+.shot video { opacity: 0; }
 .shot video.on { opacity: 1; }
 .poster { position: relative; display: block; min-width: 0; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; background: var(--black); color: #d3c8ef; text-decoration: none; transition: scale .35s var(--spring); }
 .poster:active { scale: .98; }
-.poster .shot { filter: brightness(.94); transition: scale .9s var(--ease), filter .5s; }
-.poster:hover .shot, .poster:focus-visible .shot { scale: 1.04; filter: brightness(1.1); }
+.poster .shot { filter: brightness(.94); transition: filter .3s; }
+.poster:hover .shot, .poster:focus-visible .shot { filter: brightness(1.1); }
 .poster > span { position: absolute; inset: auto 0 0; display: grid; gap: 2px; padding: 52px 18px 15px; background: linear-gradient(transparent, rgba(16, 8, 40, .9) 66%); }
 .poster b { font-size: 18px; letter-spacing: -.025em; line-height: 1.2; }
 .wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }

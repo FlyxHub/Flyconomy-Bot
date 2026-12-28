@@ -103,9 +103,10 @@ holds the frame and every page that is not a game, `games.js` the games, and `ci
 behind every page. No build step. The files are served as immutable under a hash of their
 contents, so a new one goes in `SITE_FILES` or it is a 404. The pictures are rendered by
 `art/studio.py` in Blender, all under the city's own light: violet, with one gold lamp. Each game
-and section has a still and a short clip that starts and ends on it, so pointing at a picture (or
-scrolling it to the middle of a phone) can set it moving and let it settle without a jump; the
-cut-outs are stills. The winged F on the coin, the chips and the trophy is traced from the server's logo.
+and section has a still and a clip of about a second: the movement, a pause of `HOLD`, and the
+movement backwards. Pointing at a picture (or scrolling it to the middle of a phone) plays it to
+the pause, and leaving jumps to the same frame in the other half, because a browser cannot play a
+video backwards. The cut-outs are stills. The winged F on the coin, the chips and the trophy is traced from the server's logo.
 `site_file` answers `Range` requests because Safari plays no video without them. Gold is
 kept for the viewer, their money, and the one thing on a page to press; green and red mean only
 money. The city is the leaderboard drawn in WebGL2: one tower per member, as tall as their net
