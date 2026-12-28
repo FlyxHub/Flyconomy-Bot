@@ -10,8 +10,9 @@ bot's owner sees everything and can arm a run; a member of a server the bot is
 in sees the rest, and never the regime or a live mines board, because nothing
 member-facing may name the regime and a board shown face up is a solved one.
 
-Members also play every house game, the jackpot, and the lottery on the
-casino floor at ``/play``. The page only ever draws what the server sends, and
+Members also play every house game, the jackpot, and the lottery there, and
+trade, mine and upgrade. It is one page, ``data/site``, which works out what to
+draw from its own address. The page only ever draws what the server sends, and
 the server sends a table the way the Discord embed shows it -- unturned tiles
 hidden, the dealer's hole card face down, the crash point unknown -- because a
 board whose answer reached the browser is solved however the page hides it.
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import hashlib
 import ipaddress
 import itertools
 import logging
@@ -45,9 +47,11 @@ from flyconomy import (
     achievements,
     blackjack,
     crash,
+    derby,
     economy,
     embeds,
     events,
+    heist,
     jackpot,
     mines,
     tournament,
@@ -55,11 +59,14 @@ from flyconomy import (
 from flyconomy.bot import FlyconomyBot, describe_command_error
 from flyconomy.cogs.admin import steer_market
 from flyconomy.cogs.base import BaseCog
+from flyconomy.cogs.economy import Economy
 from flyconomy.cogs.events import Events
 from flyconomy.cogs.gambling import Bet, Gambling
 from flyconomy.cogs.lottery import Lottery
-from flyconomy.database import LeaderboardEntry
+from flyconomy.cogs.mining import Mining
+from flyconomy.database import Account, LeaderboardEntry
 from flyconomy.errors import FlyconomyError, RateLimitedError
+from flyconomy.rounds import Seat
 from flyconomy.views import BlackjackView, CrashView, MinesView
 
 log = logging.getLogger(__name__)
@@ -68,14 +75,30 @@ log = logging.getLogger(__name__)
 #: ``compose.yaml`` maps it.
 PORT: Final = 8765
 
-#: The page, shipped as package data beside the member guide.
-PAGE_RESOURCE: Final = "data/dashboard.html"
+#: The website, shipped as package data beside the member guide.
+SITE_DIR: Final = "data/site"
 
-#: The casino floor members play on, served at ``/play``.
-CASINO_RESOURCE: Final = "data/casino.html"
+#: What ``/site/<name>`` serves, and as what.
+SITE_FILES: Final = {
+    "site.css": "text/css",
+    "app.js": "text/javascript",
+    "games.js": "text/javascript",
+    "skyline.js": "text/javascript",
+    "icon.svg": "image/svg+xml",
+}
 
-#: The banner over the casino door, served at ``/brand/<name>``.
-BRAND_DIR: Final = "data/brand"
+#: Every address the page answers at. It reads the address itself, so they all
+#: serve the same file.
+SITE_PATHS: Final = (
+    "/",
+    "/flyxcoin",
+    "/economy",
+    "/hall",
+    "/profile",
+    "/profile/{id}",
+    "/play",
+    "/play/{game}",
+)
 
 #: The slice of members whose share of the money the dashboard tracks.
 TOP_FRACTION: Final = 0.10
@@ -89,9 +112,15 @@ MEMBERS_SHOWN: Final = 300
 #: the tallest the owner's column makes it.
 LEDGER_ROWS: Final = 25
 
-#: The longest history one request may ask for. A season of hourly snapshots
-#: across a server's worth of members is far more than a chart can show.
-_MAX_HISTORY_HOURS: Final = 24 * 31
+#: The longest history one request may ask for: a whole season.
+_MAX_HISTORY_HOURS: Final = 24 * 366
+
+#: The most moments one chart is sent. A season of hourly snapshots across a
+#: server's worth of members is far more than one can show.
+_HISTORY_POINTS: Final = 400
+
+#: How many lines of the feed the page gets.
+ACTIVITY_SHOWN: Final = 40
 
 DISCORD_API: Final = "https://discord.com/api/v10"
 DISCORD_AUTHORIZE: Final = "https://discord.com/oauth2/authorize"
@@ -199,29 +228,25 @@ class Api(BaseCog, name="Api"):
 
     def make_app(self) -> web.Application:
         """Build the application. Separate from :meth:`cog_load` so tests can serve it."""
-        page = (resources.files("flyconomy") / PAGE_RESOURCE).read_text(encoding="utf-8")
-
-        floor = (resources.files("flyconomy") / CASINO_RESOURCE).read_text(encoding="utf-8")
+        site = resources.files("flyconomy") / SITE_DIR
+        files = {name: (site / name).read_bytes() for name in SITE_FILES}
+        # The page names its files by what is in them, so a browser can keep
+        # one for good and still never run yesterday's script on today's bot.
+        version = hashlib.sha256(b"".join(files.values())).hexdigest()[:12]
+        page = (site / "index.html").read_text(encoding="utf-8").replace("{{version}}", version)
 
         async def index(_request: web.Request) -> web.Response:
             return web.Response(text=page, content_type="text/html")
 
-        async def casino_page(_request: web.Request) -> web.Response:
-            return web.Response(text=floor, content_type="text/html")
-
-        brand = {
-            name: (resources.files("flyconomy") / BRAND_DIR / name).read_bytes()
-            for name in ("banner.webp",)
-        }
-
-        async def brand_image(request: web.Request) -> web.Response:
-            image = brand.get(request.match_info["name"])
-            if image is None:
+        async def site_file(request: web.Request) -> web.Response:
+            name = request.match_info["name"]
+            if name not in files:
                 raise web.HTTPNotFound
             return web.Response(
-                body=image,
-                content_type="image/webp",
-                headers={"Cache-Control": "private, max-age=86400"},
+                body=files[name],
+                content_type=SITE_FILES[name],
+                charset="utf-8",
+                headers={"Cache-Control": "private, max-age=31536000, immutable"},
             )
 
         public_host = urlsplit(self.settings.dashboard_url).netloc.lower()
@@ -258,7 +283,9 @@ class Api(BaseCog, name="Api"):
             return response
 
         app = web.Application(middlewares=[guard])
-        app.router.add_get("/", index)
+        for path in SITE_PATHS:
+            app.router.add_get(path, index)
+        app.router.add_get("/site/{name}", site_file)
         app.router.add_get("/login", self.login)
         app.router.add_get("/callback", self.callback)
         app.router.add_post("/logout", self.logout)
@@ -267,8 +294,8 @@ class Api(BaseCog, name="Api"):
         app.router.add_get("/api/profile", self.profile)
         app.router.add_post("/api/market", self.market)
         app.router.add_post("/api/event", self.event_start)
-        app.router.add_get("/play", casino_page)
-        app.router.add_get("/brand/{name}", brand_image)
+        app.router.add_get("/api/hall", self.hall)
+        app.router.add_post("/api/act", self.act)
         app.router.add_get("/api/casino", self.casino)
         app.router.add_get("/api/casino/table", self.casino_table)
         app.router.add_post("/api/casino/bank", self.bank)
@@ -277,6 +304,8 @@ class Api(BaseCog, name="Api"):
         app.router.add_post("/api/casino/move", self.move)
         app.router.add_post("/api/casino/jackpot", self.jackpot_ante)
         app.router.add_post("/api/casino/lottery", self.lottery_ticket)
+        app.router.add_post("/api/casino/derby", self.derby_bet)
+        app.router.add_post("/api/casino/heist", self.heist_move)
         return app
 
     # ---------------------------------------------------------------- sign-in
@@ -496,6 +525,7 @@ class Api(BaseCog, name="Api"):
             raise web.HTTPNotFound(text="that member has no account")
         values = await self.db.achievement_values(user_id) or {}
         held = await self.db.earned_achievements(user_id)
+        holders, collectors = await self.db.achievement_holders()
         badges: list[dict[str, object]] = []
         for a in achievements.ALL:
             if a.key not in held:
@@ -521,6 +551,8 @@ class Api(BaseCog, name="Api"):
                 "name": a.name,
                 "description": a.description,
                 "earned_at": held.get(a.key),
+                # How many of the members holding any badge hold this one.
+                "held_by": round(100 * holders.get(a.key, 0) / max(1, collectors)),
             }
             if own:
                 badge |= {"goal": a.goal, "progress": min(values.get(a.stat, 0), a.goal)}
@@ -528,29 +560,132 @@ class Api(BaseCog, name="Api"):
         body: dict[str, object] = {
             "name": viewer.name if own else self._name(user_id),
             "own": own,
-            "account": None,
+            "account": await self._account(account) if account is not None else None,
             "achievements": badges,
+            "title": await self.db.title(user_id),
+            "trophies": [
+                {"emoji": t.emoji, "name": t.name, "accounts": t.accounts, "net_worth": t.net_worth}
+                for t in await self.db.trophies(user_id)
+            ],
         }
         if own:
+            body["titles"] = [
+                {"key": key, "name": name}
+                for key, name in (await self.db.title_choices(user_id)).items()
+            ]
             body["career"] = {
                 stat: values.get(stat, 0)
                 for stat in ("plays", "wagered", "best_multiple", "best_profit", "robberies")
             }
-        if account is not None:
-            worths = await self.db.net_worths(account.flx_price)
-            body["account"] = {
-                "wallet": account.wallet,
-                "bank": account.bank,
-                "crypto": account.crypto,
-                "coin_value": account.crypto * account.flx_price,
-                "net_worth": account.net_worth,
-                "miner": account.miner,
-                "security": account.security,
-                "rob_chance": economy.rob_success_percent(account.security),
-                "rank": 1 + sum(w > account.net_worth for w in worths),
-                "accounts": len(worths),
-            }
         return web.json_response(body)
+
+    async def _account(self, account: Account) -> dict[str, object]:
+        """An account as anyone may see it: what ``/balance`` shows."""
+        worths = await self.db.net_worths(account.flx_price)
+        return {
+            "wallet": account.wallet,
+            "bank": account.bank,
+            "crypto": account.crypto,
+            "coin_value": account.crypto * account.flx_price,
+            "net_worth": account.net_worth,
+            "miner": account.miner,
+            "security": account.security,
+            "rob_chance": economy.rob_success_percent(account.security),
+            "rank": 1 + sum(w > account.net_worth for w in worths),
+            "accounts": len(worths),
+        }
+
+    async def _me(self, viewer: Viewer) -> dict[str, object]:
+        """The signed-in member, and what they could do next.
+
+        ``account`` is ``None`` until they have one. Looking is not a command,
+        so this never opens it for them.
+        """
+        user_id = viewer.user_id
+        account = await self.db.find_account(user_id)
+        body: dict[str, object] = {"id": str(user_id), "name": viewer.name, "account": None}
+        if account is None:
+            return body
+        mining, begging = self.bot.get_cog("Flyxcoin"), self.bot.get_cog("Economy")
+        cap = self.settings.max_flx_buy
+        bought = await self.db.coins_bought_today(self.today().isoformat(), user_id)
+        body["account"] = await self._account(account)
+        body |= {
+            "title": await self.db.title(user_id),
+            "mine_chance": economy.mine_chance_percent(account.miner),
+            "miner_cost": economy.upgrade_cost(account.miner),
+            "security_cost": economy.security_cost(account.security),
+            "mine_wait": mining.cooldown_left(mining.mine, user_id)
+            if isinstance(mining, Mining)
+            else 0.0,
+            "beg_wait": begging.cooldown_left(begging.beg, user_id)
+            if isinstance(begging, Economy)
+            else 0.0,
+            "flx_cap": cap,
+            "flx_left": economy.flx_buy_allowance(bought, cap),
+            "in_tournament": await self.db.tournament_entry(
+                tournament.week_of(datetime.datetime.now(ZoneInfo(self.timezone))), user_id
+            )
+            is not None,
+            "next_badge": await self._next_badge(user_id),
+        }
+        return body
+
+    async def _next_badge(self, user_id: int) -> dict[str, object] | None:
+        """The badge a member is closest to, leaving out the secret ones."""
+        values = await self.db.achievement_values(user_id) or {}
+        held = await self.db.earned_achievements(user_id)
+        ahead = [a for a in achievements.ALL if a.key not in held and not a.secret]
+        if not ahead:
+            return None
+        best = max(ahead, key=lambda a: values.get(a.stat, 0) / a.goal)
+        return {
+            "name": best.name,
+            "description": best.description,
+            "goal": best.goal,
+            "progress": min(values.get(best.stat, 0), best.goal),
+        }
+
+    def _feed(self) -> list[dict[str, object]]:
+        """What members have been doing, newest first."""
+        return [
+            {
+                "at": a.at,
+                "kind": a.kind,
+                "id": str(a.user_id),
+                "who": self._name(a.user_id),
+                "amount": a.amount,
+                "other": self._name(a.other_id) if a.other_id is not None else None,
+                "detail": a.detail,
+            }
+            for a in itertools.islice(reversed(self.db.activity), ACTIVITY_SHOWN)
+        ]
+
+    def _playing(self) -> dict[str, str]:
+        """What each member is in the middle of, by id. Never how it is going."""
+        busy = {uid: t.game_key for uid, t in self._tables.items() if not t.is_finished()}
+        casino = self.bot.get_cog("Casino")
+        if isinstance(casino, Gambling):
+            busy |= {v.player.id: "mines" for v in casino.live_mines if not v.is_finished()}
+            if casino.live_jackpot is not None and casino.live_jackpot.is_open():
+                busy |= {e.user_id: "jackpot" for e in casino.live_jackpot.state.entries}
+            for live in (casino.live_derby, casino.live_heist):
+                if live is not None and not live.is_finished():
+                    busy |= {
+                        s.player.id: live.game_key for s in live.seats.values() if s.paid is None
+                    }
+        return {str(user_id): game for user_id, game in busy.items()}
+
+    async def hall(self, _request: web.Request) -> web.Response:
+        """How every closed season finished, newest first."""
+        return web.json_response(
+            {
+                "seasons": [
+                    {"year": year, "standings": self._board(await self.db.season_standings(year))}
+                    for year in await self.db.closed_seasons()
+                ]
+            }
+        )
 
     def _event(self) -> dict[str, object] | None:
         """The server event running now, which every member may see."""
@@ -588,6 +723,8 @@ class Api(BaseCog, name="Api"):
         supply = await self.db.current_supply(int(time.time()), market.price)
         worths = await self.db.net_worths(market.price)
         members = await self.db.member_balances(market.price, MEMBERS_SHOWN)
+        day = [p for _, p in await self.db.price_history(int(time.time()) - 86_400)]
+        day.append(market.price)
         # Read beside the balances, so a fee lands in both or in neither.
         creator_fees = self.db.creator_fees
         market_body: dict[str, object] = {
@@ -605,6 +742,15 @@ class Api(BaseCog, name="Api"):
             "viewer": {"name": viewer.name, "admin": viewer.admin},
             "event": self._event(),
             "market": market_body,
+            # The last 24 hours, for the change beside the price.
+            "day": {"open": day[0], "high": max(day), "low": min(day)},
+            "me": await self._me(viewer),
+            "activity": self._feed(),
+            "playing": self._playing(),
+            "titles": {
+                str(user_id): title
+                for user_id, title in (await self.db.titles([m.user_id for m in members])).items()
+            },
             "lottery_pot": lottery.pot,
             "economy": {
                 "at": supply.at,
@@ -660,8 +806,9 @@ class Api(BaseCog, name="Api"):
             raise web.HTTPBadRequest(text="hours must be a whole number") from None
         hours = max(1, min(hours, _MAX_HISTORY_HOURS))
         since = int(time.time()) - hours * 3600
+        every = max(1, hours * 3600 // _HISTORY_POINTS)
 
-        snapshots = await self.db.net_worth_history(since)
+        snapshots = await self.db.net_worth_history(since, every)
         series: dict[int, list[list[int]]] = {}
         for point in snapshots:
             series.setdefault(point.user_id, []).append([point.at, point.net_worth])
@@ -674,13 +821,14 @@ class Api(BaseCog, name="Api"):
             )
         return web.json_response(
             {
-                "prices": [list(p) for p in await self.db.price_history(since)],
+                "prices": [list(p) for p in await self.db.price_history(since, every)],
                 "members": [
                     {"id": str(user_id), "name": self._name(user_id), "points": points}
                     for user_id, points in series.items()
                 ],
                 "supply": [
-                    [p.at, p.banks, p.wallets, p.coins] for p in await self.db.supply_history(since)
+                    [p.at, p.banks, p.wallets, p.coins]
+                    for p in await self.db.supply_history(since, every)
                 ],
                 # [at, percent held by the top, how many that is, how many accounts]
                 "concentration": concentration,
@@ -744,6 +892,101 @@ class Api(BaseCog, name="Api"):
         if not isinstance(casino, Gambling):
             raise web.HTTPServiceUnavailable(text="The casino is not open right now.")
         return casino
+
+    def _player(self, user_id: int) -> discord.User:
+        """The Discord user behind a request, or a 503 while the bot cannot see them."""
+        player = self.bot.get_user(user_id)
+        if player is None:
+            raise web.HTTPServiceUnavailable(text="The casino cannot see you right now.")
+        return player
+
+    async def _derby(self, user_id: int) -> dict[str, object] | None:
+        """The race on now, or the last one, as anyone watching it sees it.
+
+        The runners' positions as of this moment and nothing about where they
+        end up: the winner is drawn when betting closes, so a page sent the
+        whole running would know the result before the race had shown it.
+        """
+        live = getattr(self.bot.get_cog("Casino"), "live_derby", None)
+        if live is None:
+            return None
+        await live.advance()
+        race, over, elapsed = live.race, live.is_finished(), live.elapsed()
+        return {
+            "phase": "over" if over else "betting" if live.is_open() else "running",
+            "seconds_left": live.seconds_left()
+            if live.is_open()
+            else max(0.0, derby.RACE_SECONDS - elapsed),
+            "winner": race.winner if over else None,
+            "runners": [
+                {
+                    "name": runner.name,
+                    "chance": runner.chance,
+                    "odds": runner.odds,
+                    "position": race.position(lane, elapsed),
+                    "bets": [
+                        self._seat(seat, user_id)
+                        for seat in live.seats.values()
+                        if seat.lane == lane
+                    ],
+                }
+                for lane, runner in enumerate(race.runners)
+            ],
+            "in": user_id in live.seats,
+        }
+
+    async def _heist(self, user_id: int) -> dict[str, object] | None:
+        """The heist on now, or the last one, showing what the Discord message shows.
+
+        Who has picked is there, and what they picked is not, bar your own.
+        """
+        live = getattr(self.bot.get_cog("Casino"), "live_heist", None)
+        if live is None:
+            return None
+        await live.advance()
+        game, over = live.game, live.is_finished()
+        return {
+            "phase": "over" if over else "lobby" if live.is_open() else "inside",
+            "seconds_left": 0.0 if over else live.seconds_left(),
+            "path": game.path,
+            "tripped": game.tripped,
+            "cracked": game.cracked,
+            "multiplier": game.multiplier,
+            "crew": [
+                self._seat(seat, user_id)
+                | {"inside": uid in game.inside, "ready": uid in game.votes}
+                for uid, seat in live.seats.items()
+            ],
+            "in": user_id in live.seats,
+            "inside": not over and user_id in game.inside,
+            "vote": game.votes.get(user_id),
+        }
+
+    def _seat(self, seat: Seat, user_id: int) -> dict[str, object]:
+        """One member's stake in a shared round."""
+        return {
+            "id": str(seat.player.id),
+            "name": self._name(seat.player.id),
+            "me": seat.player.id == user_id,
+            "stake": seat.stake,
+            "paid": seat.paid,
+        }
+
+    def _settled_unposted(self, user_id: int) -> bool:
+        """Whether a member was just paid in a round with no Discord message.
+
+        A posted round announces its own badges in its channel. One that never
+        got a message has nowhere to, so the page awards them instead.
+        """
+        casino = self.bot.get_cog("Casino")
+        rounds = (getattr(casino, "live_derby", None), getattr(casino, "live_heist", None))
+        return any(
+            live is not None
+            and live.message is None
+            and user_id in live.seats
+            and live.seats[user_id].paid is not None
+            for live in rounds
+        )
 
     async def _json(self, request: web.Request) -> dict[str, object]:
         """A POST's JSON body: the same CORS-preflight lock the market relies on."""
@@ -820,6 +1063,8 @@ class Api(BaseCog, name="Api"):
         account = await self.db.find_account(user_id)
         table = await self._table(user_id)
         casino = self.bot.get_cog("Casino")
+        derby_state = await self._derby(user_id)
+        heist_state = await self._heist(user_id)
         body: dict[str, object] = {
             "wallet": account.wallet if account is not None else 0,
             "bank": account.bank if account is not None else 0,
@@ -828,16 +1073,14 @@ class Api(BaseCog, name="Api"):
             "slots_wait": casino.slots_wait(user_id) if isinstance(casino, Gambling) else 0.0,
             "jackpot": self._jackpot(user_id),
             "lottery": await self._lottery(user_id),
+            "derby": derby_state,
+            "heist": heist_state,
             "result": result,
         }
         if rules:
             body["rules"] = CASINO_RULES
-        if claim:
-            # The web has no channel to announce in, so the page says it.
-            body["unlocked"] = [
-                {"emoji": a.emoji, "name": a.name, "description": a.description}
-                for a in await self.db.claim_achievements(user_id, time.time())
-            ]
+        if claim or self._settled_unposted(user_id):
+            body["unlocked"] = await self._unlocked(user_id)
         return web.json_response(body)
 
     async def casino(self, request: web.Request) -> web.Response:
@@ -850,10 +1093,7 @@ class Api(BaseCog, name="Api"):
         table = await self._table(user_id)
         body: dict[str, object] = {"table": table_state(table) if table is not None else None}
         if table is not None and table.is_finished():
-            body["unlocked"] = [
-                {"emoji": a.emoji, "name": a.name, "description": a.description}
-                for a in await self.db.claim_achievements(user_id, time.time())
-            ]
+            body["unlocked"] = await self._unlocked(user_id)
         return web.json_response(body)
 
     async def bank(self, request: web.Request) -> web.Response:
@@ -873,6 +1113,103 @@ class Api(BaseCog, name="Api"):
             raise _refused(exc) from exc
         await self._announce_bank(user_id, str(body["move"]), amount)
         return await self._casino_state(user_id, result={"move": body["move"], "amount": amount})
+
+    # Everything below does what a command does, through the same code: the
+    # same cooldown, the same prices, the same daily limit.
+
+    async def act(self, request: web.Request) -> web.Response:
+        """Mine, beg, upgrade, trade, or change title."""
+        viewer = request[VIEWER]
+        user_id = viewer.user_id
+        body = await self._json(request)
+        action = body.get("action")
+        coins = _stake_of(body, "coins") if action in ("buy", "sell") else 0
+        title = str(body["title"]) if body.get("title") else None
+        if action not in _ACTIONS:
+            raise web.HTTPBadRequest(text="that is not something you can do here")
+        self._spend(user_id)
+        try:
+            match action:
+                case "open":
+                    await self.db.ensure_account(user_id)
+                    message = "Your account is open."
+                case "mine":
+                    message = await self._mine(user_id)
+                case "beg":
+                    message = await self._beg(user_id)
+                case "miner" | "security":
+                    message = await self._upgrade(user_id, action)
+                case "buy":
+                    cost = await self.db.buy_crypto(
+                        user_id, coins, self.today().isoformat(), self.settings.max_flx_buy
+                    )
+                    message = f"Bought {coins:,} FLX for {embeds.money(cost)}."
+                case "tournament":
+                    message = await self._enter_tournament(user_id)
+                case "sell":
+                    paid = await self.db.sell_crypto(user_id, coins)
+                    message = f"Sold {coins:,} FLX for {embeds.money(paid)}."
+                case _:
+                    if not await self.db.set_title(user_id, title):
+                        raise FlyconomyError("You have not earned that title.")
+                    message = "Title changed." if title else "Title taken off."
+        except (FlyconomyError, commands.CommandError) as exc:
+            raise _refused(exc) from exc
+        unlocked = await self._unlocked(user_id)
+        return web.json_response(
+            {"message": message, "me": await self._me(viewer), "unlocked": unlocked}
+        )
+
+    async def _mine(self, user_id: int) -> str:
+        """Run the member's miner once."""
+        mining = self.bot.get_cog("Flyxcoin")
+        if not isinstance(mining, Mining):
+            raise web.HTTPServiceUnavailable(text="The mine is not open right now.")
+        # Asked before the turn is used up, as the command gives it back.
+        if (await self.db.get_account(user_id)).miner == 0:
+            raise FlyconomyError("You need a miner first. Upgrade to buy one.")
+        mining.claim_cooldown(mining.mine, user_id)
+        mined = await mining.dig(user_id)
+        return f"You mined {mined:,} FLX." if mined else "You mined nothing this time."
+
+    async def _beg(self, user_id: int) -> str:
+        """Beg once."""
+        begging = self.bot.get_cog("Economy")
+        if not isinstance(begging, Economy):
+            raise web.HTTPServiceUnavailable(text="Nobody is listening right now.")
+        begging.claim_cooldown(begging.beg, user_id)
+        amount = await begging.ask(user_id)
+        return f"You got {embeds.money(amount)}." if amount else "You got nothing."
+
+    async def _enter_tournament(self, user_id: int) -> str:
+        """Buy into the week, unless nothing is running that would settle it."""
+        if self._tournament_ends() is None:
+            raise web.HTTPServiceUnavailable(text="There is no tournament right now.")
+        week = tournament.week_of(datetime.datetime.now(ZoneInfo(self.timezone)))
+        if not await self.db.join_tournament(user_id, week, time.time()):
+            raise FlyconomyError("You are already in this week's tournament.")
+        return f"You are in this week's tournament for {embeds.money(tournament.ENTRY_FEE)}."
+
+    async def _upgrade(self, user_id: int, what: str) -> str:
+        """Buy the next miner or security level."""
+        miner = what == "miner"
+        bought = await (
+            self.db.buy_miner_upgrade(user_id) if miner else self.db.buy_security_upgrade(user_id)
+        )
+        if bought is None:
+            raise FlyconomyError("That is already at the maximum level.")
+        level, paid = bought
+        return (
+            f"{'Miner' if miner else 'Wallet security'} upgraded to level {level} "
+            f"for {embeds.money(paid)}."
+        )
+
+    async def _unlocked(self, user_id: int) -> list[dict[str, str]]:
+        """Award whatever badges are due. The page says so, having no channel to."""
+        return [
+            {"emoji": a.emoji, "name": a.name, "description": a.description}
+            for a in await self.db.claim_achievements(user_id, time.time())
+        ]
 
     async def _announce_bank(self, user_id: int, move: str, amount: int) -> None:
         """Say in Discord that someone moved cash, as ``$deposit``/``$withdraw`` do.
@@ -919,6 +1256,11 @@ class Api(BaseCog, name="Api"):
             user_id, str(table_state(table)["game"]), table.game.stake, _paid(table)
         )
 
+    async def _announce_channel(self) -> discord.abc.Messageable | None:
+        """Where the bot posts things nobody asked for in a channel."""
+        channel_id = self.settings.lottery_announce_channel_id
+        return await self.resolve_channel(channel_id) if channel_id else None
+
     async def _announce(self, text: str) -> None:
         """Post a line to the announcement channel, best effort.
 
@@ -926,8 +1268,7 @@ class Api(BaseCog, name="Api"):
         channel is logged rather than undoing it -- the same contract as every
         post the bot makes on its own.
         """
-        channel_id = self.settings.lottery_announce_channel_id
-        channel = await self.resolve_channel(channel_id) if channel_id else None
+        channel = await self._announce_channel()
         if channel is None:
             return
         try:
@@ -1011,10 +1352,7 @@ class Api(BaseCog, name="Api"):
         mine_count = body.get("mines", mines.DEFAULT_MINES)
         if type(mine_count) is not int or not mines.MIN_MINES <= mine_count <= mines.MAX_MINES:
             raise web.HTTPBadRequest(text=f"mines must be {mines.MIN_MINES} to {mines.MAX_MINES}")
-        casino = self._casino()
-        player = self.bot.get_user(user_id)
-        if player is None:
-            raise web.HTTPServiceUnavailable(text="The casino cannot see you right now.")
+        casino, player = self._casino(), self._player(user_id)
 
         async with self._dealing:
             live = self._tables.get(user_id)
@@ -1083,10 +1421,8 @@ class Api(BaseCog, name="Api"):
         self._spend(user_id)
         # A round goes up in the channel the bot's own announcements use, so
         # everyone in Discord can still press Join on it.
-        channel_id = self.settings.lottery_announce_channel_id
-        channel = await self.resolve_channel(channel_id) if channel_id else None
         try:
-            await casino.ante_jackpot(user_id, ante, channel)
+            await casino.ante_jackpot(user_id, ante, await self._announce_channel())
         except (FlyconomyError, discord.HTTPException) as exc:
             raise _refused(exc) from exc
         return await self._casino_state(user_id, result={"ante": ante})
@@ -1106,6 +1442,54 @@ class Api(BaseCog, name="Api"):
         if not entered:
             raise web.HTTPConflict(text="You already hold a ticket for this draw.")
         return await self._casino_state(user_id, claim=True, result={"ticket": True})
+
+    async def derby_bet(self, request: web.Request) -> web.Response:
+        """Call a race, or with a ``lane`` back a runner in the one that is open."""
+        user_id = request[VIEWER].user_id
+        body = await self._json(request)
+        stake, lane = _stake_of(body), body.get("lane")
+        if lane is not None and (type(lane) is not int or not 0 <= lane < len(derby.CHANCES)):
+            raise web.HTTPBadRequest(text=f"lane must be 0 to {len(derby.CHANCES) - 1}")
+        casino, player = self._casino(), self._player(user_id)
+        self._spend(user_id)
+        try:
+            if lane is None:
+                # Called in the announcement channel, so Discord can bet too.
+                await casino.open_derby(stake, await self._announce_channel())
+            else:
+                await casino.back_runner(player, lane, stake)
+        except FlyconomyError as exc:
+            raise _refused(exc) from exc
+        return await self._casino_state(user_id)
+
+    async def heist_move(self, request: web.Request) -> web.Response:
+        """Join a crew with a ``bet``, or make a ``move`` inside: quiet, loud, or leave."""
+        user_id = request[VIEWER].user_id
+        body = await self._json(request)
+        move = body.get("move")
+        casino, player = self._casino(), self._player(user_id)
+        try:
+            if move is None:
+                stake = _stake_of(body)
+                self._spend(user_id)
+                await casino.join_heist(player, stake, await self._announce_channel())
+                return await self._casino_state(user_id)
+        except FlyconomyError as exc:
+            raise _refused(exc) from exc
+        live = casino.live_heist
+        if live is None:
+            raise web.HTTPConflict(text="There is no heist on. Start one first.")
+        match move:
+            case "quiet" | "loud":
+                problem = await live.apply_vote(user_id, move)
+            case "leave":
+                problem = await live.apply_leave(user_id)
+            case _:
+                raise web.HTTPBadRequest(text="move must be quiet, loud, or leave")
+        if problem is not None:
+            raise web.HTTPConflict(text=problem)
+        await live.redraw()
+        return await self._casino_state(user_id)
 
     async def _expire(self, user_id: int, table: Table) -> None:
         """Run the view's own timeout once its player stops pressing.
@@ -1127,6 +1511,11 @@ class Api(BaseCog, name="Api"):
 #: How each game is named in an announcement, where its key would not read.
 _GAME_NAMES: Final = {"rps": "rock paper scissors"}
 
+#: What ``/api/act`` does.
+_ACTIONS: Final = frozenset(
+    {"open", "mine", "beg", "miner", "security", "buy", "sell", "title", "tournament"}
+)
+
 #: The two banking moves, as the columns each one moves money between.
 _BANK_MOVES: Final = {"deposit": ("wallet", "bank"), "withdraw": ("bank", "wallet")}
 
@@ -1136,6 +1525,14 @@ CASINO_RULES: Final = {
     "mine_range": [mines.MIN_MINES, mines.MAX_MINES, mines.DEFAULT_MINES],
     "mine_tiles": mines.TILES,
     "mine_columns": mines.COLUMNS,
+    # What each number of safe tiles pays, by how many mines are down.
+    "mine_ladder": {
+        count: [
+            round(mines.multiplier_for(count, safe), 2)
+            for safe in range(1, mines.TILES - count + 1)
+        ]
+        for count in range(mines.MIN_MINES, mines.MAX_MINES + 1)
+    },
     "dice_sides": economy.DICE_SIDES,
     "roulette_red": sorted(economy.ROULETTE_RED),
     "slot_reel": [
@@ -1156,6 +1553,10 @@ CASINO_RULES: Final = {
     "crash_max": crash.MAX_MULTIPLIER,
     "jackpot_cut": jackpot.HOUSE_CUT,
     "jackpot_seconds": jackpot.ROUND_SECONDS,
+    "heist_rooms": heist.ROOMS,
+    "heist_routes": heist.ROUTES,
+    "heist_crew": heist.MAX_CREW,
+    "tournament_fee": tournament.ENTRY_FEE,
 }
 
 

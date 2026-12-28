@@ -73,6 +73,7 @@ async def settle_house_wager(
     rake: float,
     creator_tax_rate: float,
     creator_tax_user_id: int | None,
+    game: str,
     **feats: int,
 ) -> int:
     """Settle one held wager against the house: pay it, score it, rake it.
@@ -92,6 +93,7 @@ async def settle_house_wager(
         rake: See :func:`split_house_take`, as for the two below.
         creator_tax_rate: See :func:`split_house_take`.
         creator_tax_user_id: See :func:`split_house_take`.
+        game: What was played, for the website's feed.
         feats: Career counters this result earns, such as ``naturals=1``.
 
     Returns:
@@ -105,7 +107,7 @@ async def settle_house_wager(
         await db.release_wager(wager_id)
     when = datetime.datetime.now(ZoneInfo(timezone))
     await db.record_house_play(
-        user_id, stake, amount, **achievements.bet_feats(stake, when), **feats
+        user_id, stake, amount, game=game, **achievements.bet_feats(stake, when), **feats
     )
     await split_house_take(
         db,
@@ -154,6 +156,8 @@ class _PlayerView(discord.ui.View):
     wager_id: int | None = None
     #: Whether the account was reset mid-round, so the payout was forfeited.
     voided = False
+    #: The game's name in the website's feed and addresses.
+    game_key: str
     #: What to call the game when someone else presses, as in "not your hand".
     _owned: str = "round"
 
@@ -176,6 +180,7 @@ class _PlayerView(discord.ui.View):
             rake=self.rake,
             creator_tax_rate=self.creator_tax_rate,
             creator_tax_user_id=self.creator_tax_user_id,
+            game=self.game_key,
             **feats,
         )
         self.voided = paid != amount
@@ -224,6 +229,7 @@ class BlackjackView(_PlayerView):
     """
 
     _owned = "hand"
+    game_key = "blackjack"
 
     def __init__(
         self,
@@ -432,6 +438,8 @@ class CrashView(_PlayerView):
         message: The message the button lives on, set by the caller after
             sending so the tick loop and the timeout can redraw it.
     """
+
+    game_key = "crash"
 
     def __init__(
         self,
@@ -664,6 +672,8 @@ class MinesView(_PlayerView):
         message: The message the buttons live on, set by the caller after
             sending so the timeout can redraw it.
     """
+
+    game_key = "mines"
 
     def __init__(
         self,

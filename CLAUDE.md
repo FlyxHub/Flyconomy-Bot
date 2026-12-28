@@ -96,8 +96,13 @@ is lost. Keep that passing.
 
 ## The owner's dashboard
 
-`cogs/api.py` serves `data/dashboard.html` and the JSON it reads, from inside the bot, on one
-port and one origin, switched on by `dashboard_enabled`. It is in the bot's process because the
+`cogs/api.py` serves the website in `data/site/` and the JSON it reads, from inside the bot, on one
+port and one origin, switched on by `dashboard_enabled`. It is one page: every address in
+`SITE_PATHS` answers with `index.html`, and `app.js` works out what to draw from the path. `app.js`
+holds the frame and every page that is not a game, `games.js` the games, `skyline.js` the three.js
+city that only Economy loads. No build step. The files are served as immutable under a hash of their
+contents, so a new one goes in `SITE_FILES` or it is a 404. Names come from Discord, so markup is only
+ever built through the escaping ``html`` template there. It is in the bot's process because the
 database is: SQLite must not be shared over a network or opened by a second writer. Visitors
 **sign in with Discord** (OAuth2, `identify` scope; the `guard` middleware in `make_app`), and
 the role is worked out on every request in `Api._viewer`: `bot.is_owner` — the same check
@@ -109,7 +114,7 @@ behind the session cookie. `Settings` refuses a plain-`http://` `dashboard_url` 
 loopback, since the cookie is only `Secure` over HTTPS; the tunnel in front is what speaks it, so
 the guard redirects on the proxy's `X-Forwarded-Proto` and sends HSTS. Three things are load-bearing.
 **A member's overview leaves out the regime, `ticks_left`, and the live mines boards on the
-server**; the page's presenting mode only tidies away the empty panels. The regime is what the
+server**; the page's presenting mode (P) only tidies the owner's tools away. The regime is what the
 rule under Anti-abuse forbids anywhere a member can see, and a face-up board is a solved one, so
 hiding them in the browser would be no protection at all — `TestMemberView` in
 `tests/test_api.py` pins it. A new owner-only field goes behind `viewer.admin` in `overview`, not
@@ -123,27 +128,36 @@ is always valued at the price of its own snapshot. Hourly is the history, not th
 overview also carries the economy's live totals, valued at the same price as the rest of that
 response, and every snapshot-based chart ends on that live point. Without it a leaderboard's
 change and its amount, or the supply legend and the coins-held figure, describe different
-moments and the page contradicts itself. The wealth skyline, the pulse, and the ticker are all fed by one
-comparison of each poll's `members` with the last, which is why that list carries cash and coins
+moments and the page contradicts itself. The skyline's beams come from
+comparing each poll's `members` with the last, which is why that list carries cash and coins
 apart rather than a net worth: Flyxcoin's price moves every member's net worth at once, and
-counting that as activity would make every tick look like the whole server played. The
+counting that as activity would make every tick look like the whole server played. The activity
+feed is not worked out that way: `Database.activity` is a short in-memory list that each money move
+adds to once it has gone through, so a line can only describe something that happened. It is lost on
+a restart, and `purge_user` drops the member's lines. History is thinned in SQL to a few hundred
+points, or a season's would be megabytes. The
 countdowns read each scheduled job's own `tasks.Loop.next_iteration`, not the settings, so they
 can only show the time the bot will actually act. The live mines panel serves every board in
 play with its mines face up, read from `Gambling.live_mines` (a `WeakSet`, so a settled board needs
 no cleanup); it is the answer to a live round, so it folds away with the override when presenting.
 
-Members also **play every game on the casino floor**, `data/casino.html` served at `/play`
-over `/api/casino/*`. Each game's logic lives once, in the cog, and both the command and the page
+`POST /api/act` is everything a member does on the site that is not a game: opening an account,
+mining, begging, upgrading, trading, titles, the tournament. Each calls what the command calls and
+shares its cooldown, for the reason the slots timer below does.
+
+Members also **play every game on the site**, at `/play/<game>` over `/api/casino/*`. Each game's logic lives once, in the cog, and both the command and the page
 call it: the instant games through `Gambling.play_*` (which stake, roll, and settle, and return a
 `Bet` for the caller to describe), the multi-press tables through `deal_blackjack`/`deal_mines`/
-`deal_crash`, the jackpot through `ante_jackpot`, the lottery through `Lottery.enter`. A web table
+`deal_crash`, the jackpot through `ante_jackpot`, the lottery through `Lottery.enter`, a race and a
+heist through `open_derby`/`back_runner` and their heist twins. A web table
 is the casino's own view, simply never posted, so the held wager, reset marker, rake, tournament
 score, and idempotent settle all come along without a copy. Don't give the web its own game
 logic. That is also why the slots timer moved off the command and into `play_slots`: a command
 cooldown would have given the page a second, separate five minutes. Three things are the web's
 own. `table_state` is all that stands between the browser and a solved board, so it sends what
 the embed shows and nothing more -- no unturned mine, no hole card, no crash point while the
-rocket climbs; `TestCasinoTables` pins it. A view's timeout only starts when Discord posts it, so
+rocket climbs; `TestCasinoTables` pins it. A race's winner is held to the same rule by
+`TestCasinoRounds`. A view's timeout only starts when Discord posts it, so
 `Api._expire` runs `on_timeout` itself once the player goes idle -- without it an abandoned web
 table would hold its stake until a restart. And a crash round's tick looks only every couple of
 seconds, so `Api._table` calls `CrashView.check_bust` on every read, or a polling page would show

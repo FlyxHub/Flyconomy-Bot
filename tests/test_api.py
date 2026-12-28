@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import random
+import re
 import time
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
@@ -14,11 +15,23 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiohttp import test_utils, web
 
-from flyconomy import achievements, blackjack, crash, economy, events, mines, tournament
+from flyconomy import (
+    achievements,
+    blackjack,
+    crash,
+    derby,
+    economy,
+    events,
+    heist,
+    mines,
+    tournament,
+)
 from flyconomy.cogs.admin import steer_market
 from flyconomy.cogs.api import SESSION_COOKIE, Api, is_local_host, top_share
+from flyconomy.cogs.economy import Economy
 from flyconomy.cogs.events import Events
 from flyconomy.cogs.gambling import Gambling
+from flyconomy.cogs.mining import Mining
 from flyconomy.config import Settings
 from flyconomy.database import Database
 from flyconomy.ratelimit import SlidingWindowLimiter
@@ -182,7 +195,22 @@ class TestApi:
 
         assert page.status == 200
         assert page.content_type == "text/html"
-        assert "/api/overview" in await page.text()
+        # The page and its files share the origin, and the files are named by
+        # what is in them so a deploy can never leave an old script cached.
+        [script] = re.findall(r'src="(/site/app\.js\?v=\w+)"', await page.text())
+        served = await client.get(script)
+        assert served.content_type == "text/javascript"
+        assert "/api/overview" in await served.text()
+
+    @pytest.mark.parametrize(
+        "path", ["/flyxcoin", "/economy", "/hall", "/profile", "/profile/5", "/play", "/play/mines"]
+    )
+    async def test_every_address_serves_the_page(self, client, path):
+        assert (await client.get(path)).content_type == "text/html"
+
+    async def test_only_the_sites_own_files_are_served(self, client):
+        assert (await client.get("/site/index.html")).status == 404
+        assert (await client.get("/site/..%2Feconomy-guide.md")).status == 404
 
     async def test_it_is_off_unless_asked_for(self, db):
         cog = Api(FakeApiBot(db, Settings(discord_token="placeholder")))  # type: ignore[arg-type]
@@ -604,8 +632,10 @@ class TestMemberView:
         await db.claim_achievements(MEMBER, time.time())
         assert "Elite" in await (await member.get("/api/profile")).text()
 
-    async def test_the_overview_no_longer_carries_a_profile(self, member):
-        assert "me" not in await (await member.get("/api/overview")).json()
+    async def test_the_five_second_poll_carries_no_badges(self, member, db):
+        # The badge list is long and never moves, so it has its own endpoint.
+        await db.ensure_account(MEMBER)
+        assert "achievements" not in (await (await member.get("/api/overview")).json())["me"]
 
     async def test_someone_elses_profile_is_condensed(self, member, db):
         await db.add_bank(ALICE, 1_000_000)
@@ -733,13 +763,6 @@ class TestCasinoPage:
 
         assert response.status == 200
         assert "text/html" in response.headers["Content-Type"]
-
-    async def test_the_banner_ships_with_the_package(self, member):
-        response = await member.get("/brand/banner.webp")
-
-        assert response.status == 200
-        assert response.content_type == "image/webp"
-        assert (await member.get("/brand/logo.webp")).status == 404
 
     async def test_walking_in_signed_out_goes_to_sign_in(self, anonymous):
         response = await anonymous.get("/play", allow_redirects=False)
@@ -1075,3 +1098,289 @@ class TestCasinoPots:
         assert round_["pot"] == 1_500
         assert [e["me"] for e in round_["entrants"]] == [False, True]
         assert round_["entrants"][1]["chance"] == pytest.approx(500 / 1_500)
+
+
+class TestCasinoRounds:
+    """The Derby and the Heist, played from the page."""
+
+    @pytest.fixture
+    async def rounds(self, casino) -> AsyncIterator[Gambling]:
+        yield casino
+        for live in (casino.live_derby, casino.live_heist):
+            if live is not None:
+                live.cancel()
+
+    async def test_a_race_is_called_then_backed(self, member, rounds, db):
+        before = await wallet(db)
+
+        called = await (await member.post("/api/casino/derby", json={"bet": 100})).json()
+        assert called["wallet"] == before  # A card costs nothing to look at.
+        assert called["derby"]["phase"] == "betting"
+
+        backed = await (await member.post("/api/casino/derby", json={"bet": 100, "lane": 2})).json()
+
+        assert backed["wallet"] == before - 100
+        assert backed["derby"]["in"] is True
+        [seat] = backed["derby"]["runners"][2]["bets"]
+        assert (seat["name"], seat["me"], seat["stake"], seat["paid"]) == (
+            "Member",
+            True,
+            100,
+            None,
+        )
+
+    async def test_a_running_race_never_says_who_wins(self, member, rounds):
+        await member.post("/api/casino/derby", json={"bet": 100})
+        await member.post("/api/casino/derby", json={"bet": 100, "lane": 0})
+        live = rounds.live_derby
+        live.opened_at -= derby.BETTING_SECONDS + derby.RACE_SECONDS / 2
+
+        response = await member.get("/api/casino")
+        race = (await response.json())["derby"]
+
+        assert race["phase"] == "running"
+        assert live.race.winner is not None
+        assert race["winner"] is None
+        # Where they are now, and nothing about where they will be.
+        assert race["runners"][0]["position"] == pytest.approx(
+            live.race.position(0, live.elapsed()), abs=0.01
+        )
+        assert "splits" not in await response.text()
+        for lane in range(len(live.race.runners)):
+            assert str(live.race.splits[lane][-2]) not in await response.text()
+
+        live.opened_at -= derby.RACE_SECONDS
+        over = (await (await member.get("/api/casino")).json())["derby"]
+        assert (over["phase"], over["winner"]) == ("over", live.race.winner)
+
+    async def test_a_heist_is_played_through_from_the_page(self, member, rounds, db):
+        before = await wallet(db)
+        rounds.rng = random.Random(0)
+        joined = await (await member.post("/api/casino/heist", json={"bet": 100})).json()
+        assert (joined["wallet"], joined["heist"]["phase"]) == (before - 100, "lobby")
+
+        early = await member.post("/api/casino/heist", json={"move": "quiet"})
+        assert early.status == 409
+
+        live = rounds.live_heist
+        live.rng = SimpleNamespace(randrange=lambda _n: 0)
+        live.opened_at -= heist.LOBBY_SECONDS
+        # Alone, so their pick sends the crew straight in.
+        await member.get("/api/casino")
+        through = await (await member.post("/api/casino/heist", json={"move": "quiet"})).json()
+        assert through["heist"]["path"] == ["quiet"]
+        out = await (await member.post("/api/casino/heist", json={"move": "leave"})).json()
+
+        assert out["heist"]["phase"] == "over"
+        assert out["wallet"] == before - 100 + heist.payout(100, ["quiet"])
+        # No Discord message to announce it in, so the page says it.
+        assert out["unlocked"]
+
+    async def test_what_someone_else_picked_is_not_sent(self, member, rounds, db):
+        await db.add_wallet(ALICE, 1_000)
+        await rounds.join_heist(FakeUser(ALICE), 100, None)
+        await member.post("/api/casino/heist", json={"bet": 100})
+        rounds.live_heist.opened_at -= heist.LOBBY_SECONDS
+        await member.get("/api/casino")
+        await rounds.live_heist.apply_vote(ALICE, "loud")
+
+        state = (await (await member.get("/api/casino")).json())["heist"]
+
+        assert [seat["ready"] for seat in state["crew"]] == [True, False]
+        assert state["vote"] is None
+        assert "loud" not in str(state)
+
+    @pytest.mark.parametrize(
+        ("path", "body", "status"),
+        [
+            ("derby", {"bet": 100, "lane": 9}, 400),
+            ("derby", {"bet": 100, "lane": True}, 400),
+            ("derby", {"bet": -5}, 400),
+            ("derby", {"bet": 100, "lane": 1}, 400),
+            ("heist", {"bet": 0}, 400),
+            ("heist", {"move": "quiet"}, 409),
+        ],
+    )
+    async def test_a_bad_round_costs_nothing(self, member, rounds, db, path, body, status):
+        before = await wallet(db)
+
+        response = await member.post(f"/api/casino/{path}", json=body)
+
+        assert response.status == status
+        assert await wallet(db) == before
+
+    async def test_a_stake_spends_the_shared_rate_limit(self, member, bot, rounds):
+        bot.limiter = SlidingWindowLimiter(rate=1, per=60)
+        bot.limiter.acquire(MEMBER)
+
+        assert (await member.post("/api/casino/derby", json={"bet": 10})).status == 429
+        assert (await member.post("/api/casino/heist", json={"bet": 10})).status == 429
+
+
+class TestActions:
+    """Mining, trading and the rest, which must be the command's own rules."""
+
+    @pytest.fixture
+    def cogs(self, bot, casino):
+        for cog in (Mining(bot), Economy.__new__(Economy)):
+            cog.bot, cog.rng = bot, random.Random(1)
+            bot.cogs[cog.qualified_name] = cog
+        bot.event = None
+        return bot
+
+    async def act(self, member: Client, action: str, **more: object):
+        return await member.post("/api/act", json={"action": action, **more})
+
+    async def test_mining_shares_the_commands_hour(self, member, cogs, db):
+        assert (await self.act(member, "mine")).status == 400  # No miner yet.
+        await db.set_miner_level(MEMBER, 1)
+        first = await self.act(member, "mine")
+        assert first.status == 200
+        assert (await first.json())["me"]["mine_wait"] > economy.MINE_COOLDOWN_SECONDS - 5
+
+        again = await self.act(member, "mine")
+
+        assert again.status == 400
+        assert "cooldown" in (await again.text()).lower()
+        mining = cogs.cogs["Flyxcoin"]
+        assert mining.cooldown_left(mining.mine, MEMBER) > 0
+
+    async def test_begging_pays_the_wallet_once_a_minute(self, member, cogs, db):
+        cogs.cogs["Economy"].rng = SimpleNamespace(
+            randint=lambda _a, b: b, randrange=lambda _n: 0, random=lambda: 0.0
+        )
+        assert (await self.act(member, "beg")).status == 200
+        assert (await self.act(member, "beg")).status == 400
+
+    async def test_buying_stops_at_the_days_limit(self, member, cogs, db, settings):
+        await db.add_bank(MEMBER, 10_000_000)
+        cap = settings.max_flx_buy
+
+        bought = await self.act(member, "buy", coins=cap - 1)
+        me = (await bought.json())["me"]
+        assert (me["account"]["crypto"], me["flx_left"]) == (cap - 1, 1)
+        assert (await self.act(member, "buy", coins=2)).status == 400
+
+        # Selling gives none of the allowance back.
+        sold = await self.act(member, "sell", coins=cap - 1)
+        assert (await sold.json())["me"]["flx_left"] == 1
+
+    @pytest.mark.parametrize("coins", [0, -1, 1.5, True, "5", None])
+    async def test_a_bad_amount_of_coins_is_refused(self, member, cogs, db, coins):
+        bank = (await db.get_account(MEMBER)).bank
+
+        assert (await self.act(member, "buy", coins=coins)).status == 400
+        assert (await self.act(member, "sell", coins=coins)).status == 400
+        assert (await db.get_account(MEMBER)).bank == bank
+
+    async def test_upgrades_are_paid_from_the_bank(self, member, cogs, db):
+        await db.add_bank(MEMBER, 100_000)
+        bank = (await db.get_account(MEMBER)).bank
+
+        await self.act(member, "miner")
+        await self.act(member, "security")
+
+        after = await db.get_account(MEMBER)
+        assert (after.miner, after.security) == (1, 1)
+        assert after.bank == bank - economy.UPGRADE_COST[0] - economy.SECURITY_COST[0]
+
+    async def test_only_an_earned_title_can_be_worn(self, member, cogs, db):
+        assert (await self.act(member, "title", title="first_bet")).status == 400
+        await db.record_house_play(MEMBER, 100, 0)
+        await db.claim_achievements(MEMBER, 1.0)
+        [choice] = (await (await member.get("/api/profile")).json())["titles"]
+
+        worn = await self.act(member, "title", title=choice["key"])
+
+        assert (await worn.json())["me"]["title"] == choice["name"]
+        assert (await (await self.act(member, "title")).json())["me"]["title"] is None
+
+    async def test_the_tournament_needs_something_to_settle_it(self, member, cogs, db):
+        await db.add_bank(MEMBER, 2 * tournament.ENTRY_FEE)
+        assert (await self.act(member, "tournament")).status == 503
+        soon = datetime.datetime.now(datetime.UTC)
+        cogs.cogs["Tournament"] = SimpleNamespace(settle_loop=SimpleNamespace(next_iteration=soon))
+
+        assert (await (await self.act(member, "tournament")).json())["me"]["in_tournament"] is True
+        assert (await self.act(member, "tournament")).status == 400
+
+    async def test_every_action_spends_the_rate_limit(self, member, cogs, bot):
+        bot.limiter = SlidingWindowLimiter(rate=1, per=60)
+        bot.limiter.acquire(MEMBER)
+
+        for action in ("mine", "beg", "miner", "security", "title", "tournament"):
+            assert (await self.act(member, action)).status == 429
+
+    async def test_it_demands_json_and_a_known_action(self, member, cogs):
+        assert (await member.post("/api/act", data={"action": "beg"})).status == 415
+        assert (await self.act(member, "rob")).status == 400
+
+
+class TestTheMembersView:
+    async def test_looking_opens_no_account(self, member, db):
+        me = (await (await member.get("/api/overview")).json())["me"]
+
+        assert me == {"id": str(MEMBER), "name": "Member", "account": None}
+        assert await db.find_account(MEMBER) is None
+
+    async def test_it_says_where_you_stand_and_what_is_next(self, member, db):
+        await db.ensure_account(ALICE)
+        await db.add_bank(MEMBER, 50_000)
+        for _ in range(3):
+            await db.record_house_play(MEMBER, 100, 0)
+        await db.claim_achievements(MEMBER, 1.0)
+
+        me = (await (await member.get("/api/overview")).json())["me"]
+
+        assert (me["account"]["rank"], me["account"]["accounts"]) == (1, 2)
+        assert me["miner_cost"] == economy.UPGRADE_COST[0]
+        assert me["next_badge"]["progress"] < me["next_badge"]["goal"]
+
+    async def test_the_feed_says_who_did_what(self, member, db):
+        await db.add_wallet(ALICE, 5_000)
+        await db.steal(MEMBER, ALICE, 1_000)
+        await db.record_house_play(BOB, 100, 600, game="dice")
+        await db.record_house_play(BOB, 100, 100, game="war")  # A push is no news.
+
+        feed = (await (await member.get("/api/overview")).json())["activity"]
+
+        assert [(a["kind"], a["who"], a["other"], a["amount"], a["detail"]) for a in feed] == [
+            ("won", str(BOB), None, 600, "dice"),
+            ("robbed", "Member", str(ALICE), 1_000, ""),
+        ]
+        await db.purge_user(ALICE)
+        feed = (await (await member.get("/api/overview")).json())["activity"]
+        assert [a["kind"] for a in feed] == ["won"]
+
+    async def test_playing_says_which_game_and_nothing_else(self, member, casino, db):
+        await member.post("/api/casino/deal", json={"game": "mines", "bet": 10})
+
+        body = await (await member.get("/api/overview")).json()
+
+        assert body["playing"] == {str(MEMBER): "mines"}
+        assert "mines" not in body
+
+    async def test_a_season_of_history_is_thinned(self, client, db):
+        await db.ensure_account(ALICE)
+        now = int(time.time())
+        for hours_ago in range(100, 0, -1):
+            await db.record_history(now - hours_ago * HOUR, 5_000 + hours_ago)
+
+        body = await (await client.get("/api/history?hours=8784")).json()
+
+        assert 4 <= len(body["prices"]) <= 6
+        # The last record of each stretch is what is kept, balances with it.
+        assert body["prices"][-1] == [now - HOUR, 5_001]
+        assert body["members"][0]["points"][-1][0] == now - HOUR
+        assert len(body["supply"]) == len(body["members"][0]["points"])
+
+    async def test_the_hall_lists_closed_seasons(self, member, db):
+        await db.add_bank(ALICE, 90_000)
+        await db.ensure_account(BOB)
+        assert (await (await member.get("/api/hall")).json())["seasons"] == []
+
+        await db.close_season(2026, now=time.time())
+
+        [season] = (await (await member.get("/api/hall")).json())["seasons"]
+        assert season["year"] == 2026
+        assert [row["id"] for row in season["standings"]] == [str(ALICE), str(BOB)]

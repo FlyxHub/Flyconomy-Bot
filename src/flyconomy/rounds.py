@@ -73,6 +73,9 @@ class RoundView(discord.ui.View):
             from the website with no channel to post in.
     """
 
+    #: The game's name in the website's feed.
+    game_key: str
+
     def __init__(
         self,
         *,
@@ -169,6 +172,7 @@ class RoundView(discord.ui.View):
                 rake=self.rake,
                 creator_tax_rate=self.creator_tax_rate,
                 creator_tax_user_id=self.creator_tax_user_id,
+                game=self.game_key,
                 **feats,
             )
         except Exception:
@@ -258,6 +262,8 @@ class DerbyView(RoundView):
     have seen the card.
     """
 
+    game_key = "derby"
+
     def __init__(self, **kwargs: Any) -> None:
         """Draw up the card and open the betting."""
         super().__init__(**kwargs)
@@ -335,6 +341,8 @@ class DerbyView(RoundView):
 
 class HeistView(RoundView):
     """A heist: a crew gathers, then argues its way through five rooms."""
+
+    game_key = "heist"
 
     def __init__(self, **kwargs: Any) -> None:
         """Open the crew. The opener joins straight after, like everyone else."""

@@ -180,6 +180,8 @@ class Gambling(BaseCog, name="Casino"):
         bet: int,
         multiplier: int,
         reset_marker: float | None,
+        *,
+        game: str = "",
         **feats: int,
     ) -> None:
         """Credit a win if there is one, and rake the house's take into the pot.
@@ -193,6 +195,7 @@ class Gambling(BaseCog, name="Casino"):
             bet: The stake, already debited.
             multiplier: Stake multiplier to return. Zero for a loss.
             reset_marker: What :meth:`_stake` returned for this wager.
+            game: What was played, for the website's feed.
             feats: Career counters this result earns, such as ``zero_hero=1``.
 
         Raises:
@@ -203,7 +206,7 @@ class Gambling(BaseCog, name="Casino"):
         paid = bet * multiplier
         when = datetime.datetime.now(ZoneInfo(self.timezone))
         await self.db.record_house_play(
-            user_id, bet, paid, **achievements.bet_feats(bet, when), **feats
+            user_id, bet, paid, game=game, **achievements.bet_feats(bet, when), **feats
         )
         if paid and not await self.db.pay_winnings(user_id, paid, reset_marker):
             await self.rake(bet)
@@ -267,7 +270,7 @@ class Gambling(BaseCog, name="Casino"):
         marker = await self._stake(user_id, bet)
         flip = self.rng.choice(economy.COIN_SIDES)
         won = economy.COINFLIP_RETURN if guess == flip else 0
-        await self._settle(user_id, bet, won, marker)
+        await self._settle(user_id, bet, won, marker, game="coinflip")
         return Bet(bet, won, flip)
 
     @commands.hybrid_command(name="rps")  # type: ignore[arg-type]
@@ -317,7 +320,7 @@ class Gambling(BaseCog, name="Casino"):
                 multiplier = economy.RPS_RETURN
             case _:
                 multiplier = 0
-        await self._settle(user_id, bet, multiplier, marker)
+        await self._settle(user_id, bet, multiplier, marker, game="rps")
         return Bet(bet, multiplier, bot_move)
 
     @commands.hybrid_command(name="dice")  # type: ignore[arg-type]
@@ -342,7 +345,7 @@ class Gambling(BaseCog, name="Casino"):
         marker = await self._stake(user_id, bet)
         roll = self.rng.randint(1, economy.DICE_SIDES)
         won = economy.DICE_RETURN if guess == roll else 0
-        await self._settle(user_id, bet, won, marker)
+        await self._settle(user_id, bet, won, marker, game="dice")
         return Bet(bet, won, roll)
 
     @commands.hybrid_command(name="slots", aliases=["slot"])  # type: ignore[arg-type]
@@ -396,7 +399,7 @@ class Gambling(BaseCog, name="Casino"):
             raise
         reels = economy.spin_slots(self.rng)
         multiplier = economy.slots_payout_multiplier(reels)
-        await self._settle(user_id, bet, multiplier, marker)
+        await self._settle(user_id, bet, multiplier, marker, game="slots")
         return Bet(bet, multiplier, reels)
 
     @commands.hybrid_command(name="blackjack", aliases=["bj"])  # type: ignore[arg-type]
@@ -913,7 +916,7 @@ class Gambling(BaseCog, name="Casino"):
         marker = await self._stake(user_id, bet)
         player, dealer = economy.draw_cards(2, self.rng)
         multiplier = economy.war_payout_multiplier(player, dealer)
-        await self._settle(user_id, bet, multiplier, marker)
+        await self._settle(user_id, bet, multiplier, marker, game="war")
         return Bet(bet, multiplier, (player, dealer))
 
     @commands.hybrid_command(name="roulette")  # type: ignore[arg-type]
@@ -947,7 +950,12 @@ class Gambling(BaseCog, name="Casino"):
         multiplier = economy.roulette_payout_multiplier(wager, pocket)
         green = str(pocket) in {"0", "00"}
         await self._settle(
-            user_id, amount, multiplier, marker, zero_hero=int(green and multiplier > 0)
+            user_id,
+            amount,
+            multiplier,
+            marker,
+            game="roulette",
+            zero_hero=int(green and multiplier > 0),
         )
         return Bet(amount, multiplier, pocket)
 

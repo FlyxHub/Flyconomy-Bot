@@ -181,7 +181,7 @@ house pays, so somebody else winning never costs you.
 - `/derby 500` — calls a race and puts the card up. You have 40 seconds to back a runner with its button, or with `/derby 500 3` for your own stake. The favourite pays 2.97x and the outsider 19x. Alias `/race`.
 - `/heist 500` — gathers a crew of up to eight for 40 seconds, then goes in. Five rooms, and at each one the crew votes **quiet** (80% to get through) or **loud** (55%, and it pays more). After the first room you can walk out with your share. If the alarm goes off, everyone still inside loses their stake. Loud all the way to the vault pays 19x.
 
-All of these can be played on the website too.
+All of these can be played on the website too. You can also trade, mine, beg and upgrade there.
 
 ════════════════════════════════════ 6 of 9 ════════════════════════════════════
 

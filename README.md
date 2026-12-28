@@ -266,70 +266,62 @@ checkpoints that file so the copy is complete.
 
 ## Run the dashboard
 
-The dashboard is a web page for you, the owner. It shows the Flyxcoin price
-and every member's net worth over time, the leaderboards, and the lottery pot.
-Two charts track the season's health: the money supply, split into banks,
-wallets, and Flyxcoin, which shows whether the economy is inflating; and the
-share of all money held by the richest 10% of members, which shows whether a
-few players are pulling away. It also has buttons that do what
-`$market bull|bear|neutral` does, and buttons that start a server event the way
-`$startevent` does. Those announce in the announcement channel and are refused
-when none is set, since a web page has no channel of its own to fall back to.
+The dashboard is the bot's website, for you and for every member of the
+server. Members sign in with Discord and can do there nearly everything they
+can do in chat, from the same account.
 
-The **Profile** button in the top bar opens your own profile: balances, rank,
-career stats, and every achievement, earned or with a progress bar toward it.
-Clicking a member on the leaderboard opens a condensed one for them: balances,
-rank, levels, and the badges they have earned. Their career stats and progress
-are left out of what the bot sends. A running server event shows as a pill in
-the top bar.
+- **Home** shows your net worth and its history, the Derby, and what you can do
+  right now: mine, beg, buy a lottery ticket, join a heist, enter the
+  tournament. Beside it are the leaderboard and what everyone else is up to.
+  Someone with no account can open one here.
+- **Flyxcoin** is the market: the price over a day, a week, a month, or the
+  season, your position, and a panel that buys and sells at the same price and
+  daily limit as `/flx buy` and `/flx sell`.
+- **Economy** charts all the money on the server, split into banks, wallets, and
+  Flyxcoin, and the share held by the richest 10%. Below them are a night-city
+  skyline with a building per member, the full ranking, the tournament
+  standings, and the open bounties.
+- **Hall of Fame** keeps the final standings of every closed season.
+- **A profile** for every member has their balances, badges, title, and
+  trophies. Your own adds your career, your progress toward each badge, upgrades
+  for your miner and wallet security, and the choice of title. The bot leaves
+  other members' careers and progress out of what it sends.
+- **The games** each have their own page: the Derby, the Heist, blackjack,
+  mines, crash, roulette, slots, the jackpot, war, coinflip, dice, rock paper
+  scissors, and the lottery. Tic-tac-toe needs an opponent in Discord, so its
+  page explains how to challenge one.
 
-The **Play** link opens the casino, its own page at `/play`. You walk in
-through the front doors onto a floor with every house game laid out at once
-(blackjack, roulette, war, crash, mines, slots, coinflip, dice, and rock paper
-scissors), plus the jackpot and the lottery, a cage for depositing and
-withdrawing, and one chip stack that sets the bet for every table. Each game
-plays through the same code as its Discord command: the same wallet, table
-limit, rate limit, tournament scoring, and achievements, and the same
-five-minute slots timer, shared between the two. The bot sends only what the
-Discord message would show, so unturned tiles stay hidden, the dealer's second
-card stays face down, and the crash point stays secret until the round is
-over. A member has one multi-press game (blackjack, mines, or crash) on the
-table at a time; an idle one ends after the same timeout as in Discord, and a
-restart refunds it like any board. Deposits and withdrawals made at the cage
-are announced in the announcement channel, the same as `$deposit` and
-`$withdraw` answer in public, so the page is no safer place to carry cash than
-Discord. So are wins and losses on the page worth at least
+Each game plays through the same code as its Discord command: the same wallet,
+table limit, rate limit, tournament scoring, and achievements. The timers are
+shared too, so a slot spin, a `/mine`, or a `/beg` in Discord counts on the page.
+The bot sends only what the Discord message would show, so unturned tiles stay
+hidden, the dealer's second card stays face down, and neither the crash point
+nor a race's winner is known until the round is over. A member has one
+multi-press game (blackjack, mines, or crash) on the table at a time; an idle
+one ends after the same timeout as in Discord, and a restart refunds it.
+
+A race, a heist, or a jackpot is one round for the whole server, on the page and
+in Discord at once. One started on the page goes up in the announcement channel.
+Without that channel a race or a heist is played on the page alone, and a
+jackpot is refused.
+
+Deposits and withdrawals made on the page are announced in the announcement
+channel, the same as `$deposit` and `$withdraw` answer in public, so the page is
+no safer place to carry cash than Discord. So are wins and losses worth at least
 `FLYCONOMY_CASINO_WIN_ANNOUNCE_MIN` either way ($10,000 by default); smaller
-ones are left out so a busy page cannot flood the channel. A jackpot round opened from the page goes
-up in the announcement channel so Discord can join it too, and is refused when
-none is set. Tic-tac-toe needs an opponent in Discord, so the page only
-explains how to challenge one.
+ones are left out so a busy page cannot flood the channel. The page's own list
+of what is going on shows them all, and starts empty when the bot restarts.
 
-Visitors sign in with Discord. You, the bot's owner, see everything. A member
-of any server the bot is in sees the same page without the market override,
-the run status, or the live mines boards: the bot leaves those out of what it
-sends them, so there is nothing in the page for them to dig out. Anyone else
-is turned away.
+You, the bot's owner, get three more things at the foot of **Economy**: buttons
+that do what `$market bull|bear|neutral` does, buttons that start a server event
+the way `$startevent` does, and every mines board in play with its mines face
+up. The bot leaves all of that out of what it sends a member, so there is
+nothing in the page for them to dig out. To show the page to someone over your
+shoulder, press **P** to put those tools away, and again to bring them back. The
+choice survives a reload. Someone who shares no server with the bot is turned
+away at sign-in.
 
-The rest of the page shows the economy moving as it happens: a night-city
-skyline with a building per member, as tall as their net worth, lit blue for
-cash and amber for Flyxcoin, with the median as a plane across the city and a
-beam off any roof whose balance changes, a
-heartbeat-style trace that spikes with how much money moved in each
-five-second window, a ticker along the bottom of the screen naming who gained
-or lost what, and countdowns to the next market tick, daily interest payout,
-lottery draw, and the end of the tournament week, read from the bot's own
-schedule. Below the leaderboards sit the open bounties and this week's
-tournament: the pot, the standings ranked the way the week will settle, how
-far each entrant is from qualifying, and how last week ended. All of them follow the
-operating system's reduced-motion setting.
-
-To show it to someone over your shoulder, press **P** or the eye button in
-the top corner. That hides the market override and everything that gives a
-run away: the run status under the price, and the gauge ring's run colours and
-speed. Press it again to bring them back. The setting survives a reload, so
-refreshing the page in front of people does not reveal anything. Members
-always get this view and have no button.
+The site works on a phone and follows the system's reduced-motion setting.
 
 The bot serves the dashboard itself, on port 8765, so there is nothing else
 to run. On the bot host:
@@ -639,9 +631,9 @@ Flyxcoin, and reaching $1,000,000 and $1,000,000,000 in net worth.
 
 - **They unlock on their own.** The bot checks after every command and every
   button round, and announces a new badge in the channel it was earned in. A
-  badge earned on the casino page is shown on the page instead.
-- **`balance` shows them as emoji.** The dashboard's profile panel lists every
-  badge with what earns it and how close the viewer is, behind the **Profile** button.
+  badge earned on the website is shown there instead.
+- **`balance` shows them as emoji.** Your profile on the dashboard
+  lists every badge with what earns it, how close you are, and how rare it is.
 - **They pay nothing.** Several can be farmed with a second account, which is
   harmless only because a badge is worth nothing.
 - **`resetme` keeps them,** and the career stats behind them. `$purge` clears both.
@@ -1406,7 +1398,7 @@ The suite is organized by concern:
 | `test_cog_behavior.py` | The command bodies, against a real database. |
 | `test_admin_and_startup.py` | Owner commands, logging, and process exit codes. |
 | `test_config.py`, `test_bot.py` | Settings validation and error message translation. |
-| `test_api.py` | The dashboard and casino page: sign-in, what a member is never sent, and every web game going through the casino's own code. |
+| `test_api.py` | The website: sign-in, what a member is never sent, and every web game and action going through the bot's own code. |
 | `test_events.py` | Server events, and that a quiet server rolls exactly as it would without them. |
 | `test_achievements.py` | The badge catalogue, the career counters, and awarding. |
 | `test_tournament.py` | The weekly tournament: scoring, qualifying, and settling each week once. |
@@ -1458,7 +1450,7 @@ src/flyconomy/
 ├── logging_config.py Logging setup
 ├── ratelimit.py      A sliding window limiter, with an injectable clock
 ├── views.py          Interactive buttons: the blackjack table, the crash round, the mines board, the jackpot, a match board, and the supply drop
-├── data/             Package data: the member guide the bot publishes, the dashboard and casino pages, and their banner
+├── data/             Package data: the member guide the bot publishes, and the website in `site/`
 └── cogs/             One module per command group
 ```
 

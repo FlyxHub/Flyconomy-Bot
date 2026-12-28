@@ -18,6 +18,8 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
+import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -65,6 +67,13 @@ SEASON_TABLES: Final[tuple[str, ...]] = (
 #: When the running season began: the moment the last one closed. The graphs
 #: start here, so a new season is not drawn against the old one's fortunes.
 _SEASON_START: Final = "(SELECT COALESCE(MAX(closed), 0) FROM seasons)"
+
+#: Which balance snapshots a chart reads: the last in each stretch of a given
+#: length since a given time. Takes ``(since, every)``.
+_SNAPSHOTS: Final = (
+    "b.at IN (SELECT MAX(at) FROM balance_history "  # noqa: S608 - only _SEASON_START
+    f"WHERE at >= MAX(?, {_SEASON_START}) GROUP BY at / ?)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +277,32 @@ class SupplyPoint:
 
 
 @dataclass(frozen=True, slots=True)
+class Activity:
+    """One thing a member did, for the website's feed.
+
+    Attributes:
+        at: Unix time.
+        kind: ``won``, ``lost``, ``robbed``, ``paid``, ``bought``, ``sold``,
+            ``badge``, ``jackpot`` or ``lottery``.
+        user_id: Who did it.
+        amount: Dollars, or coins for ``bought`` and ``sold``.
+        other_id: The other member, in a robbery or a transfer.
+        detail: The game played, or the badge earned.
+    """
+
+    at: float
+    kind: str
+    user_id: int
+    amount: int = 0
+    other_id: int | None = None
+    detail: str = ""
+
+
+#: How many things the feed remembers.
+ACTIVITY_KEPT: Final = 200
+
+
+@dataclass(frozen=True, slots=True)
 class MemberBalance:
     """One member's money right now, with cash and coins kept apart.
 
@@ -384,6 +419,21 @@ class Database:
         # Every creator tax paid since startup, so the dashboard's live feed
         # can tell the creator's own play from the fees landing in their bank.
         self.creator_fees = 0
+        # ponytail: in memory, so a restart empties it. It is a feed of what is
+        # happening, not a record; a table if anyone wants to scroll back.
+        self.activity: deque[Activity] = deque(maxlen=ACTIVITY_KEPT)
+
+    def _note(
+        self,
+        kind: str,
+        user_id: int,
+        amount: int = 0,
+        *,
+        other_id: int | None = None,
+        detail: str = "",
+    ) -> None:
+        """Add a line to the feed."""
+        self.activity.append(Activity(time.time(), kind, user_id, amount, other_id, detail))
 
     # ------------------------------------------------------------ lifecycle --
 
@@ -666,22 +716,30 @@ class Database:
                 (at, at, _BALANCE_SNAPSHOT_SECONDS),
             )
 
-    async def price_history(self, since: int) -> list[tuple[int, int]]:
-        """Return this season's ``(at, price)`` records from ``since`` on, oldest first."""
+    async def price_history(self, since: int, every: int = 1) -> list[tuple[int, int]]:
+        """Return this season's ``(at, price)`` records from ``since`` on, oldest first.
+
+        Args:
+            since: Unix time to start from.
+            every: Seconds one record stands for. The last in each stretch is
+                kept, so a season-long chart is not a season of five-minute
+                ticks.
+        """
         async with self._reader.execute(
-            f"SELECT at, price FROM price_history WHERE at >= MAX(?, {_SEASON_START}) ORDER BY at",  # noqa: S608
-            (since,),
+            "SELECT MAX(p.at) AS last, p.price FROM price_history AS p "  # noqa: S608
+            f"WHERE p.at >= MAX(?, {_SEASON_START}) GROUP BY p.at / ? ORDER BY last",
+            (since, every),
         ) as cursor:
             rows = await cursor.fetchall()
-        return [(int(row["at"]), int(row["price"])) for row in rows]
+        return [(int(row["last"]), int(row["price"])) for row in rows]
 
-    async def net_worth_history(self, since: int) -> list[NetWorthPoint]:
-        """Return this season's balance snapshots from ``since`` on, oldest first."""
+    async def net_worth_history(self, since: int, every: int = 1) -> list[NetWorthPoint]:
+        """Return this season's balance snapshots, thinned as :meth:`price_history` is."""
         async with self._reader.execute(
             "SELECT b.at, b.user, b.wallet + b.bank + b.crypto * p.price AS net_worth "  # noqa: S608
             "FROM balance_history AS b JOIN price_history AS p USING (at) "
-            f"WHERE b.at >= MAX(?, {_SEASON_START}) ORDER BY b.at, b.user",
-            (since,),
+            f"WHERE {_SNAPSHOTS} ORDER BY b.at, b.user",
+            (since, every),
         ) as cursor:
             rows = await cursor.fetchall()
         return [
@@ -689,14 +747,14 @@ class Database:
             for row in rows
         ]
 
-    async def supply_history(self, since: int) -> list[SupplyPoint]:
-        """Return the economy's total money at each of this season's snapshots, oldest first."""
+    async def supply_history(self, since: int, every: int = 1) -> list[SupplyPoint]:
+        """Return the economy's total money at each snapshot :meth:`net_worth_history` keeps."""
         async with self._reader.execute(
             "SELECT b.at, SUM(b.bank) AS banks, SUM(b.wallet) AS wallets, "  # noqa: S608
             "SUM(b.crypto * p.price) AS coins "
             "FROM balance_history AS b JOIN price_history AS p USING (at) "
-            f"WHERE b.at >= MAX(?, {_SEASON_START}) GROUP BY b.at ORDER BY b.at",
-            (since,),
+            f"WHERE {_SNAPSHOTS} GROUP BY b.at ORDER BY b.at",
+            (since, every),
         ) as cursor:
             rows = await cursor.fetchall()
         return [
@@ -984,7 +1042,7 @@ class Database:
             return True
 
     async def record_house_play(
-        self, user_id: int, staked: int, returned: int, **feats: int
+        self, user_id: int, staked: int, returned: int, *, game: str = "", **feats: int
     ) -> None:
         """Count one settled house wager towards the member's tournament score and career.
 
@@ -997,6 +1055,7 @@ class Database:
             user_id: The member's Discord snowflake.
             staked: Everything staked on the wager.
             returned: Everything the wager paid back, zero on a loss.
+            game: What was played, for the feed.
             feats: Career counters the game reports for itself, such as
                 ``derby_wins=1``. Zeroes are skipped.
         """
@@ -1013,6 +1072,14 @@ class Database:
                 user_id,
                 best_multiple=achievements.best_multiple(staked, returned),
                 best_profit=returned - staked,
+            )
+        if returned != staked:
+            won = returned > staked
+            self._note(
+                "won" if won else "lost",
+                user_id,
+                returned if won else staked - returned,
+                detail=game,
             )
 
     # --------------------------------------------------------- achievements --
@@ -1177,6 +1244,8 @@ class Database:
                 )
                 if cursor.rowcount:
                     awarded.append(achievement)
+        for achievement in awarded:
+            self._note("badge", user_id, detail=achievement.name)
         return awarded
 
     async def grab_drop(self, user_id: int, amount: int) -> None:
@@ -1517,6 +1586,7 @@ class Database:
             await _raise_career(
                 db, thief_id, cracked=await self._read_security_level(db, victim_id)
             )
+            self._note("robbed", thief_id, amount + bounty, other_id=victim_id)
             return bounty
 
     async def post_bounty(self, poster_id: int, target_id: int, amount: int) -> int:
@@ -1628,6 +1698,7 @@ class Database:
                     (split.creator_share, creator_id),
                 )
                 self.creator_fees += split.creator_share
+        self._note("paid", sender_id, split.net, other_id=recipient_id)
 
     # --------------------------------------------------------------- guide --
 
@@ -1807,6 +1878,7 @@ class Database:
                 "ON CONFLICT(day, user) DO UPDATE SET coins = coins + excluded.coins",
                 (day, user_id, amount),
             )
+        self._note("bought", user_id, amount)
         return cost
 
     async def sell_crypto(self, user_id: int, amount: int) -> int:
@@ -1839,6 +1911,7 @@ class Database:
                 raise InsufficientFundsError(
                     await self._read_column(db, user_id, "crypto"), amount, "Flyxcoin"
                 )
+        self._note("sold", user_id, amount)
         return proceeds
 
     async def set_miner_level(self, user_id: int, level: int) -> None:
@@ -2027,6 +2100,7 @@ class Database:
             if pot:
                 await db.execute("UPDATE bank SET bank = bank + ? WHERE user = ?", (pot, winner_id))
             await _add_career(db, winner_id, lottery_wins=1)
+            self._note("lottery", winner_id, pot)
             await db.execute("DELETE FROM lottery_entries WHERE draw = ?", (draw,))
             await db.execute("UPDATE lottery SET pot = 0, draw = draw + 1 WHERE id = 1")
             return pot
@@ -2148,6 +2222,7 @@ class Database:
                     "UPDATE bank SET wallet = wallet + ? WHERE user = ?", (paid, winner_id)
                 )
             await _add_career(db, winner_id, jackpot_wins=1)
+            self._note("jackpot", winner_id, paid)
             await db.execute("DELETE FROM jackpot_entries WHERE round = ?", (round_number,))
             await db.execute("UPDATE jackpot SET round = round + 1 WHERE id = 1")
             return paid
@@ -2640,6 +2715,9 @@ class Database:
             await db.execute("DELETE FROM achievements WHERE user = ?", (user_id,))
             await db.execute("DELETE FROM season_standings WHERE user = ?", (user_id,))
             await db.execute("DELETE FROM titles WHERE user = ?", (user_id,))
+            gone = [a for a in self.activity if user_id in (a.user_id, a.other_id)]
+            for activity in gone:
+                self.activity.remove(activity)
             return await self._purge_on(db, user_id)
 
     async def _purge_on(self, db: aiosqlite.Connection, user_id: int) -> PurgeResult:
