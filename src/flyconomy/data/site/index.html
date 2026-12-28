@@ -8,7 +8,7 @@
 <link rel="icon" href="/site/icon.svg?v={{version}}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&display=swap">
 <link rel="stylesheet" href="/site/site.css?v={{version}}">
 <script defer src="/site/app.js?v={{version}}"></script>
 <script defer src="/site/games.js?v={{version}}"></script>
@@ -17,15 +17,11 @@
 <a class="skip" href="#main">Skip to the page</a>
 <header class="bar">
   <a class="logo" href="/">Flyconomy</a>
-  <span id="bar-wallet"></span>
+  <nav id="nav" aria-label="Flyconomy"><div class="links" id="links"></div></nav>
+  <div id="card"></div>
   <button id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
 </header>
 <div class="shell">
-  <nav id="nav" aria-label="Flyconomy">
-    <a class="logo" href="/">Flyconomy</a>
-    <div class="links" id="links"></div>
-    <div id="card"></div>
-  </nav>
   <main id="main" tabindex="-1"></main>
   <aside id="aside" aria-label="Beside the page"></aside>
 </div>

@@ -78,12 +78,22 @@ PORT: Final = 8765
 #: The website, shipped as package data beside the member guide.
 SITE_DIR: Final = "data/site"
 
+#: The rendered stills: one per game and section, then the cut-outs the games
+#: play with.
+SITE_PICTURES: Final = (
+    *("derby", "heist", "blackjack", "mines", "crash", "roulette", "slots", "jackpot"),
+    *("war", "coinflip", "dice", "rps", "lottery", "tictactoe"),
+    *("flyxcoin", "miner", "security", "hall"),
+    *("rocket", "mine", "heads", "tails", "rock", "paper", "scissors"),
+)
+
 #: What ``/site/<name>`` serves, and as what.
 SITE_FILES: Final = {
     "site.css": "text/css",
     "app.js": "text/javascript",
     "games.js": "text/javascript",
     "icon.svg": "image/svg+xml",
+    **{f"{name}.webp": "image/webp" for name in SITE_PICTURES},
 }
 
 #: Every address the page answers at. It reads the address itself, so they all
@@ -245,7 +255,7 @@ class Api(BaseCog, name="Api"):
             return web.Response(
                 body=files[name],
                 content_type=SITE_FILES[name],
-                charset="utf-8",
+                charset=None if name.endswith(".webp") else "utf-8",
                 headers={"Cache-Control": "private, max-age=31536000, immutable"},
             )
 

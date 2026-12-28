@@ -56,6 +56,8 @@ packages = ["src/flyconomy"]
 line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
+# Blender runs this one, with its own Python and its own way of doing things.
+extend-exclude = ["art"]
 
 [tool.ruff.lint]
 select = [

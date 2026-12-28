@@ -100,7 +100,10 @@ is lost. Keep that passing.
 port and one origin, switched on by `dashboard_enabled`. It is one page: every address in
 `SITE_PATHS` answers with `index.html`, and `app.js` works out what to draw from the path. `app.js`
 holds the frame and every page that is not a game, and `games.js` the games. No build step. The files are served as immutable under a hash of their
-contents, so a new one goes in `SITE_FILES` or it is a 404. Names come from Discord, so markup is only
+contents, so a new one goes in `SITE_FILES` or it is a 404. The pictures are stills rendered by
+`art/studio.py` in Blender, all under one light, and they hold the site's colour: everything
+around them is neutral, and green and red mean only money. A new game needs a scene there and its
+name in `SITE_PICTURES`; `test_every_game_has_a_picture` fails without one. Names come from Discord, so markup is only
 ever built through the escaping ``html`` template there. It is in the bot's process because the
 database is: SQLite must not be shared over a network or opened by a second writer. Visitors
 **sign in with Discord** (OAuth2, `identify` scope; the `guard` middleware in `make_app`), and

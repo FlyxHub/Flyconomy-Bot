@@ -61,13 +61,30 @@ document.addEventListener("click", e => {
   $("bet").value = S.bet;
 });
 
+// The lobby. Grouped by who you play with, which is what decides the choice.
+const ROOMS = [["With everyone", ["heist", "derby", "jackpot", "lottery", "tictactoe"]], ["At a table", ["blackjack", "crash", "mines", "roulette"]], ["One press", ["slots", "coinflip", "dice", "war", "rps"]]];
+PAGES.games = {
+  title: "Games",
+  mount(main) { put(main, html`<h1>Games</h1><p class="lead">Every game here is the same one you play in Discord, on the same wallet.</p><div id="rooms"></div>`); },
+  draw() {
+    put($("rooms"), ROOMS.map(([name, keys], i) => html`<section class="section"><h2>${name}</h2><div class="wall ${i === 1 ? "four" : ""}">${keys.map((key, at) => {
+      const g = GAMES[key], side = g.side();
+      return poster(`/play/${key}`, key, g.name, side ? `${side}${key === "lottery" || key === "jackpot" ? " in the pot" : ""}` : g.pays, side && key !== "lottery", !at && i !== 1);
+    })}</div></section>`));
+  },
+  aside(node) {
+    const rows = S.overview.activity.filter(a => a.kind === "won" || a.kind === "lost").slice(0, 10), t = S.overview.tournament;
+    put(node, html`<section class="ticket"><h2>Weekly tournament</h2><div class="kv">Winner takes<b>${money(t.winner_takes)}</b></div><div class="kv line">Ends in<b data-clock="tournament"></b></div>${me().in_tournament ? html`<a class="button wide" href="/economy#tournament">Standings</a>` : html`<button class="wide" data-act="tournament" data-k="enter">Enter for ${money(S.rules.tournament_fee)}</button>`}</section><section><h2>Last results</h2>${feed(rows, "No one has played lately.")}</section>`);
+  },
+};
+
 PAGES.play = {
   mount(main, aside, key) {
     const g = GAMES[key];
-    put(main, html`<div style="--c: var(${g.colour})"><div class="head"><div><h1>${g.name}</h1><p id="odds" style="max-width: 56ch">${g.odds}</p></div><div class="right" id="top"></div></div>
-      <div class="stage" id="stage">${g.stage?.() ?? ""}</div>
-      ${g.stakes === false ? "" : html`<div class="bet" id="betbox"><label class="field">Bet <input id="bet" type="number" min="1" step="1" inputmode="numeric" value="${S.bet}"></label><button data-bet="0.5">Half</button><button data-bet="2">Double</button><button data-bet="max">Max</button></div>`}
-      <div class="act" id="acts">${g.acts?.() ?? ""}</div><p class="verdict" id="verdict" role="status"></p><p id="wallet-note" style="font-size: 14px"></p></div>`);
+    put(main, html`<div class="slim">${banner(key, g.name, g.odds, html`<div id="top"></div>`)}</div>
+      <section class="table"><div class="stage" id="stage">${g.stage?.() ?? ""}</div>
+      <div class="controls">${g.stakes === false ? "" : html`<div class="bet" id="betbox"><label class="field">Bet <input id="bet" type="number" min="1" step="1" inputmode="numeric" value="${S.bet}"></label><button data-bet="0.5">Half</button><button data-bet="2">Double</button><button data-bet="max">Max</button></div>`}
+      <div class="act" id="acts">${g.acts?.() ?? ""}</div><p class="verdict" id="verdict" role="status"></p><p id="wallet-note"></p></div></section>`);
     g.mount?.();
     const t = playingNow(key);
     if (t) g.show(t, true);
@@ -121,14 +138,15 @@ function lanes(box, race, pickable) {
 const raceStatus = race => race.phase === "betting" ? `Betting closes in ${Math.ceil(race.seconds_left)}s` : race.phase === "running" ? `Racing, ${Math.ceil(race.seconds_left)}s left` : race.winner === null ? "Called off, nobody bet" : `${race.runners[race.winner].name} wins`;
 function drawRacePanel(node) {
   const race = S.casino.derby;
-  if (!node.firstChild) node.innerHTML = `<section class="panel"><div class="head"><h2 style="font-size: 26px; font-weight: 800">Flyx Derby</h2><b id="race-status" style="color: var(--orange)"></b></div><div id="race-lanes"></div><div id="race-foot"></div></section>`;
+  node.hidden = !race;
+  if (!node.firstChild) node.innerHTML = `<section class="panel"><div class="head"><h2>Derby</h2><b id="race-status" class="live"></b></div><div id="race-lanes"></div><div id="race-foot"></div></section>`;
   $("race-status").textContent = race ? raceStatus(race) : "";
   if (race) lanes($("race-lanes"), race, false);
-  put($("race-foot"), !race || race.phase === "over" ? html`<div class="head" style="margin: ${race ? "14px" : "0"} 0 0"><p style="margin: 0">${race ? "That one is done." : "No race on. Call one and everyone gets 40 seconds to bet."}</p><a class="button" href="/play/derby">Call a race</a></div>` : race.phase === "betting" && !race.in ? html`<div class="row" style="margin-top: 14px"><a class="button primary" href="/play/derby">Pick a runner</a></div>` : "");
+  put($("race-foot"), race?.phase === "betting" && !race.in ? html`<div class="row" style="margin-top: 14px"><a class="button primary" href="/play/derby">Pick a runner</a></div>` : "");
 }
 const GAMES = {};
 GAMES.derby = {
-  name: "Derby", colour: "--orange",
+  name: "Derby", pays: "Six runners, one winner",
   odds: "Six runners, one winner, everyone watching the same race. Every runner is as good a bet as any other: the favourite just wins more often and pays less.",
   side: () => { const race = S.casino.derby; return race && race.phase !== "over" ? race.phase === "betting" ? "Open" : "Racing" : ""; },
   stage: () => html`<div id="lanes" style="width: 100%"></div>`,
@@ -142,7 +160,7 @@ GAMES.derby = {
   },
   draw() {
     const race = S.casino.derby, open = race?.phase === "betting";
-    put($("top"), race ? html`<b style="color: var(--orange); font-size: 19px">${raceStatus(race)}</b>` : "");
+    put($("top"), race ? html`<b class="live">${raceStatus(race)}</b>` : "");
     if (race) lanes($("lanes"), race, true);
     else put($("lanes"), html`<p style="text-align: center">No race on. Call one and it goes up here and in Discord, with 40 seconds to bet.</p>`);
     $("betbox").hidden = Boolean(race) && race.phase !== "over" && (race.in || !open);
@@ -160,7 +178,7 @@ GAMES.derby = {
 
 // -------------------------------------------------------------- the heist
 GAMES.heist = {
-  name: "Heist", colour: "--red",
+  name: "Heist", pays: "Five rooms, one crew",
   odds: "Five rooms. Before each one the crew picks quiet or loud, and anyone can walk out with what they have. If the alarm goes, everyone still inside loses.",
   side: () => { const h = S.casino.heist; return h && h.phase !== "over" ? `${h.crew.length} in` : ""; },
   stage: () => html`<div class="rooms" id="rooms"></div><div class="fuse" id="fuse"><i></i></div><p id="heist-note" role="status" style="font-weight: 600"></p><ul class="crew" id="crew"></ul>`,
@@ -233,7 +251,7 @@ async function sync(hand, cards, hidden = 0) {
 }
 
 GAMES.blackjack = {
-  name: "Blackjack", colour: "--blue",
+  name: "Blackjack", pays: "A natural pays 3 to 2",
   odds: "Closest to 21 without going over. The dealer stands on 17, and a natural pays 3 to 2.",
   stage: () => html`<div class="seat"><span>Dealer <b id="dealer-value"></b></span><div class="hand" id="dealer"></div></div><div class="seat"><div class="hand" id="player"></div><span>You <b id="player-value"></b></span></div>`,
   acts: () => html`<button class="primary" data-do="deal">Deal</button><button data-do="hit">Hit</button><button data-do="stand">Stand</button><button data-do="double">Double down</button>`,
@@ -264,7 +282,7 @@ GAMES.blackjack = {
 // ------------------------------------------------------------------ mines
 let mineCount = null;
 GAMES.mines = {
-  name: "Mines", colour: "--yellow",
+  name: "Mines", pays: "Up to 100x",
   odds: "Turn over safe tiles and the payout climbs, up to 100x. Turn over a mine and the bet is gone.",
   stage: () => html`<div class="grid" id="grid" style="grid-template-columns: repeat(${S.rules.mine_columns}, 1fr)">${Array.from({ length: S.rules.mine_tiles }, (_, i) => html`<button data-tile="${i}" disabled aria-label="Tile ${i + 1}, face down"></button>`)}</div>`,
   acts: () => { const [low, high, usual] = S.rules.mine_range; mineCount ??= usual; return html`<label class="field" id="count-field">Mines <select id="count">${Array.from({ length: high - low + 1 }, (_, i) => html`<option ${new Markup(low + i === mineCount ? "selected" : "")}>${low + i}</option>`)}</select></label><button class="primary" data-do="deal">Deal</button><button class="primary" data-do="cashout"></button>`; },
@@ -282,7 +300,7 @@ GAMES.mines = {
     [...$("grid").children].forEach((tile, i) => {
       const state = t.tiles[i], open = state !== "hidden", fresh = open && !tile.classList.contains(state);
       tile.className = open ? state + (fresh ? " pop" : "") : t.finished ? "left" : "";
-      tile.textContent = { safe: "Safe", busted: "Mine", mine: "Mine" }[state] ?? "";
+      put(tile, state === "safe" ? "Safe" : open ? html`<img src="${picture("mine")}" alt="">` : "");
       tile.disabled = t.finished || open;
       tile.setAttribute("aria-label", `Tile ${i + 1}, ${{ hidden: "face down", safe: "safe", busted: "the mine you hit", mine: "a mine" }[state]}`);
     });
@@ -307,8 +325,9 @@ GAMES.mines = {
 };
 
 // ------------------------------------------------------------------ crash
+const ROCKET = Object.assign(new Image(), { src: picture("rocket") });
 GAMES.crash = {
-  name: "Crash", colour: "--orange",
+  name: "Crash", pays: "Up to 20x",
   odds: "The multiplier climbs until it crashes. Cash out before it does, anywhere up to 20x.",
   stage: () => html`<div class="screen"><canvas id="crash"></canvas><div class="readout" id="readout">1.00x</div></div>`,
   acts: () => html`<button class="primary" data-do="launch">Launch</button><button class="primary" data-do="cashout">Cash out</button>`,
@@ -356,14 +375,19 @@ GAMES.crash = {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const now = c.live ? (performance.now() - c.start) / 1000 : c.end, mult = c.live ? Math.min(growth ** now, S.rules.crash_max) : c.final;
-    const spanT = Math.max(8, now * 1.15), spanM = Math.max(2, mult * 1.15), x = t => 8 + t / spanT * (w - 24), y = m => h - 10 - (m - 1) / (spanM - 1) * (h - 40);
-    const colour = !c.live && !c.out ? "#ff4d5e" : "#ff7a2f";
+    const spanT = Math.max(8, now * 1.15), spanM = Math.max(2, mult * 1.15), x = t => 8 + t / spanT * (w - 90), y = m => h - 10 - (m - 1) / (spanM - 1) * (h - 100);
+    const colour = !c.live && !c.out ? "#d8434b" : "#e9e2d2";
     ctx.beginPath();
     for (let i = 0; i <= 80; i++) { const t = now * i / 80, m = Math.min(growth ** t, mult); i ? ctx.lineTo(x(t), y(m)) : ctx.moveTo(x(t), y(m)); }
-    ctx.strokeStyle = colour; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.stroke();
-    ctx.lineTo(x(now), h); ctx.lineTo(x(0), h); ctx.closePath(); ctx.globalAlpha = .16; ctx.fillStyle = colour; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.arc(x(now), y(mult), 8, 0, 7); ctx.fill();
-    if (c.out) { ctx.fillStyle = "#33cf86"; ctx.beginPath(); ctx.arc(x(Math.log(c.out) / Math.log(growth)), y(c.out), 8, 0, 7); ctx.fill(); }
+    ctx.strokeStyle = colour; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.stroke();
+    ctx.lineTo(x(now), h); ctx.lineTo(x(0), h); ctx.closePath(); ctx.globalAlpha = .08; ctx.fillStyle = colour; ctx.fill(); ctx.globalAlpha = 1;
+    // The rocket rides the end of its own line, and is gone once it crashes.
+    if (c.live && ROCKET.complete) {
+      const back = Math.max(0, now - .2);
+      ctx.save(); ctx.translate(x(now), y(mult)); ctx.rotate(Math.atan2(y(mult) - y(growth ** back), Math.max(1, x(now) - x(back))) + Math.PI / 2);
+      ctx.drawImage(ROCKET, -34, -74, 68, 136); ctx.restore();
+    } else { ctx.beginPath(); ctx.arc(x(now), y(mult), 7, 0, 7); ctx.fill(); }
+    if (c.out) { ctx.fillStyle = "#46c08a"; ctx.beginPath(); ctx.arc(x(Math.log(c.out) / Math.log(growth)), y(c.out), 8, 0, 7); ctx.fill(); }
     const readout = $("readout");
     readout.textContent = c.live ? `${mult.toFixed(2)}x` : c.out ? `${c.out.toFixed(2)}x` : `Crashed at ${mult.toFixed(2)}x`;
     readout.className = "readout" + (c.live ? "" : c.out ? " cashed" : " bust");
@@ -384,15 +408,15 @@ GAMES.crash = {
 const WHEEL = [0, 28, 9, 26, 30, 11, 7, 20, 32, 17, 5, 22, 34, 15, 3, 24, 36, 13, 1, "00", 27, 10, 25, 29, 12, 8, 19, 31, 18, 6, 21, 33, 16, 4, 23, 35, 14, 2];
 let pocketPick = "red";
 GAMES.roulette = {
-  name: "Roulette", colour: "--red",
+  name: "Roulette", pays: "Up to 35x",
   odds: "An American wheel with 0 and 00. A colour pays 2x and a single pocket pays 35x.",
   stage() {
     const red = new Set(S.rules.roulette_red), step = 360 / WHEEL.length, at = (r, d) => { const a = (d - 90) * Math.PI / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
     const pockets = WHEEL.map((p, i) => {
-      const a = i * step - step / 2, b = a + step, fill = p === 0 || p === "00" ? "#33cf86" : red.has(p) ? "#ff4d5e" : "#2b2d31";
-      return `<path d="M${at(104, a)}A104 104 0 0 1 ${at(104, b)}L${at(68, b)}A68 68 0 0 0 ${at(68, a)}Z" fill="${fill}" stroke="#17181a" stroke-width="1.5"/><text transform="rotate(${i * step}) translate(0 -89)" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="700" fill="${fill === "#2b2d31" ? "#fff" : "#17181a"}">${p}</text>`;
+      const a = i * step - step / 2, b = a + step, fill = p === 0 || p === "00" ? "#10583a" : red.has(p) ? "#96141b" : "#0c0c0e";
+      return `<path d="M${at(104, a)}A104 104 0 0 1 ${at(104, b)}L${at(68, b)}A68 68 0 0 0 ${at(68, a)}Z" fill="${fill}" stroke="#b98d45" stroke-width=".8"/><text transform="rotate(${i * step}) translate(0 -89)" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="700" fill="#f4f2ed">${p}</text>`;
     }).join("");
-    return new Markup(`<div class="wheel"><svg viewBox="-112 -112 224 224" role="img" aria-label="Roulette wheel"><g id="spin">${pockets}<circle r="66" fill="#1e1f22"/></g><g id="orbit"><circle id="ball" cy="-109" r="5" fill="#fff"/></g><text id="landed" text-anchor="middle" dominant-baseline="central" font-size="46" font-weight="800" fill="#fff"></text></svg></div><div class="picks" id="picks" style="max-width: 440px"><button data-pick="red">Red</button><button data-pick="black">Black</button><select id="pocket" aria-label="Or one pocket"><option value="">One pocket</option>${["0", "00", ...Array.from({ length: 36 }, (_, i) => i + 1)].map(p => `<option>${p}</option>`).join("")}</select></div>`);
+    return new Markup(`<div class="wheel"><svg viewBox="-112 -112 224 224" role="img" aria-label="Roulette wheel"><circle r="111" fill="#2a140b" stroke="#b98d45"/><g id="spin">${pockets}<circle r="67" fill="#2a140b" stroke="#b98d45" stroke-width="2"/></g><g id="orbit"><circle id="ball" cy="-109" r="5" fill="#fff"/></g><text id="landed" text-anchor="middle" dominant-baseline="central" font-size="46" font-weight="700" fill="#f4f2ed"></text></svg></div><div class="picks" id="picks" style="max-width: 440px"><button data-pick="red">Red</button><button data-pick="black">Black</button><select id="pocket" aria-label="Or one pocket"><option value="">One pocket</option>${["0", "00", ...Array.from({ length: 36 }, (_, i) => i + 1)].map(p => `<option>${p}</option>`).join("")}</select></div>`);
   },
   acts: () => html`<button class="primary" id="go">Spin</button>`,
   mount() {
@@ -419,7 +443,7 @@ GAMES.roulette = {
 
 // ------------------------------------------------------------------ slots
 GAMES.slots = {
-  name: "Slots", colour: "--yellow",
+  name: "Slots", pays: "Up to 55x",
   odds: "Three of a kind pays up to 55x. One spin every five minutes, here or in Discord.",
   side: () => S.at.slots <= Date.now() && me().account ? "Ready" : "",
   stage: () => html`<div class="reels">${[0, 1, 2].map(() => html`<div class="reel"><div class="strip" aria-hidden="true">${Array.from({ length: 6 }, () => S.rules.slot_reel.map(s => html`<div>${s.emoji}</div>`))}</div></div>`)}</div>`,
@@ -453,10 +477,10 @@ GAMES.slots = {
 
 // ---------------------------------------------------------------- jackpot
 GAMES.jackpot = {
-  name: "Jackpot", colour: "--blue",
+  name: "Jackpot", pays: "One pot, one winner",
   odds: "Everyone antes into one pot for a minute. A bigger ante wins more often, and the winner takes it all less 5%.",
   side: () => S.casino.jackpot?.open ? short(S.casino.jackpot.pot) : "",
-  stage: () => html`<div class="big" id="pot" style="font-size: 64px"></div><p id="jackpot-status"></p><div class="fuse" id="fuse"><i></i></div><ul class="people" id="entrants" style="width: 100%"></ul>`,
+  stage: () => html`<div class="big" id="pot" ></div><p id="jackpot-status"></p><div class="fuse" id="fuse"><i></i></div><ul class="people" id="entrants" style="width: 100%"></ul>`,
   acts: () => html`<button class="primary" id="go">Ante</button>`,
   mount() { $("go").onclick = () => play(async () => { apply(await post("/api/casino/jackpot", { ante: bet() })); say(`You're in with ${money(bet())}.`); }); },
   draw() {
@@ -476,7 +500,7 @@ GAMES.jackpot = {
 
 // ------------------------------------------------------------ quick games
 GAMES.war = {
-  name: "War", colour: "--red",
+  name: "War", pays: "Pays 2x",
   odds: "One card each. The higher card pays 2x, and a tie hands your bet back.",
   stage: () => html`<div class="versus"><div class="seat"><span>You</span><div class="hand" id="you"></div></div><div class="seat"><span>Dealer</span><div class="hand" id="house"></div></div></div>`,
   acts: () => html`<button class="primary" id="go">Draw</button>`,
@@ -493,9 +517,9 @@ GAMES.war = {
   draw() { $("go").textContent = `Draw for ${money(bet())}`; },
 };
 GAMES.coinflip = {
-  name: "Coinflip", colour: "--yellow",
+  name: "Coinflip", pays: "Pays 2x",
   odds: "Call it. A right call pays 2x.",
-  stage: () => html`<div class="toss"><div class="coin" id="coin"><div class="heads">Heads</div><div class="tails">Tails</div></div></div>`,
+  stage: () => html`<div class="toss"><div class="coin" id="coin"><img class="heads" src="${picture("heads")}" alt="Heads"><img class="tails" src="${picture("tails")}" alt="Tails"></div></div>`,
   acts: () => html`<button class="primary" data-pick="heads">Heads</button><button class="primary" data-pick="tails">Tails</button>`,
   mount() {
     this.turn = 0;
@@ -514,7 +538,7 @@ GAMES.coinflip = {
 const FACES = { 1: [0, 0, ""], 6: [0, 180, "rotateY(180deg)"], 3: [0, -90, "rotateY(90deg)"], 4: [0, 90, "rotateY(-90deg)"], 5: [-90, 0, "rotateX(90deg)"], 2: [90, 0, "rotateX(-90deg)"] };
 const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
 GAMES.dice = {
-  name: "Dice", colour: "--red",
+  name: "Dice", pays: "Pays 6x",
   odds: "Call the face before it lands. A right call pays 6x.",
   stage: () => html`<div class="toss"><div class="die" id="die">${Object.entries(FACES).map(([n, f]) => html`<div style="transform: ${f[2]} translateZ(45px)">${Array.from({ length: 9 }, (_, c) => PIPS[n].includes(c + 1) ? html`<i></i>` : html`<span></span>`)}</div>`)}</div></div>`,
   acts: () => html`<div class="picks">${Array.from({ length: S.rules.dice_sides }, (_, i) => html`<button data-pick="${i + 1}" aria-label="Bet on ${i + 1}">${i + 1}</button>`)}</div>`,
@@ -532,28 +556,29 @@ GAMES.dice = {
   },
 };
 GAMES.rps = {
-  name: "Rock paper scissors", colour: "--blue",
+  name: "Rock paper scissors", pays: "Pays 3x",
   odds: "A win pays 3x. The house takes ties.",
-  stage: () => html`<div class="throw"><div><b id="you">You</b></div><span>against</span><div><b id="house">House</b></div></div>`,
+  stage: () => html`<div class="throw"><div><span>You</span><img id="you" src="${picture("rock")}" alt="Rock"></div><div><span>House</span><img id="house" src="${picture("rock")}" alt="Rock"></div></div>`,
   acts: () => html`${["rock", "paper", "scissors"].map(p => html`<button class="primary" data-pick="${p}">${cap(p)}</button>`)}`,
   mount() {
     $("acts").onclick = e => {
       const pick = e.target.closest("[data-pick]")?.dataset.pick;
       if (pick) quick("rps", pick, async r => {
         const hands = [$("you"), $("house")];
-        for (const h of hands) h.textContent = "Rock";
-        await Promise.all(hands.map(h => h.parentNode.animate([{ transform: "none" }, { transform: "translateY(-26px)" }, { transform: "none" }], { duration: ms(280), iterations: 3 }).finished));
-        hands[0].textContent = cap(pick); hands[1].textContent = cap(r.outcome);
+        const show = (h, what) => { h.src = picture(what); h.alt = cap(what); };
+        for (const h of hands) show(h, "rock");
+        await Promise.all(hands.map(h => h.animate([{ transform: "none" }, { transform: "translateY(-26px)" }, { transform: "none" }], { duration: ms(280), iterations: 3 }).finished));
+        show(hands[0], pick); show(hands[1], r.outcome);
         return r.paid ? `${cap(pick)} beats ${r.outcome}. ${won(r)}` : pick === r.outcome ? `Both ${pick}, and the house takes ties. ${won(r)}` : `${cap(r.outcome)} beats ${pick}. ${won(r)}`;
       });
     };
   },
 };
 GAMES.lottery = {
-  name: "Lottery", colour: "--yellow", stakes: false,
+  name: "Lottery", pays: "One ticket each", stakes: false,
   odds: "One ticket each per draw, paid from your bank. Nobody can buy better odds.",
   side: () => short(S.casino.lottery.pot),
-  stage: () => html`<div class="big" id="pot" style="font-size: 64px"></div><p id="draw-note"></p>`,
+  stage: () => html`<div class="big" id="pot" ></div><p id="draw-note"></p>`,
   acts: () => html`<button class="primary" id="go"></button>`,
   mount() { $("go").onclick = () => play(async () => { apply(await post("/api/casino/lottery", {})); say("Ticket bought. Good luck.", "win"); }); },
   draw() {
@@ -565,9 +590,9 @@ GAMES.lottery = {
   },
 };
 GAMES.tictactoe = {
-  name: "Tic-tac-toe", colour: "--up", stakes: false,
+  name: "Tic-tac-toe", pays: "One against one, in Discord", stakes: false,
   odds: "Best of three against another member. The winner takes both bets, less 5%.",
-  stage: () => html`<div class="board3" aria-hidden="true">${[..."XO  XOO X"].map(c => html`<span>${c.trim()}</span>`)}</div><p style="max-width: 46ch; text-align: center">You play this one in Discord, where your opponent is. Use <b>/tictactoe</b> with a member and a bet, or leave the member out and let anyone take you up on it.</p>`,
+  stage: () => html`<p style="max-width: 46ch; text-align: center">You play this one in Discord, where your opponent is. Use <b>/tictactoe</b> with a member and a bet, or leave the member out and let anyone take you up on it.</p>`,
 };
 // A table you walked away from is marked, whichever game it is.
 for (const [key, g] of Object.entries(GAMES)) {

@@ -270,9 +270,9 @@ The dashboard is the bot's website, for you and for every member of the
 server. Members sign in with Discord and can do there nearly everything they
 can do in chat, from the same account.
 
-- **Home** shows your net worth and its history, the Derby, and what you can do
-  right now: mine, beg, buy a lottery ticket, join a heist, enter the
-  tournament. Beside it are the leaderboard and what everyone else is up to.
+- **Home** shows your net worth and its history, what is on right now (the
+  Heist, the Derby, the lottery, the jackpot, the tournament), and buttons to
+  mine and beg. Beside it are the leaderboard and what everyone else is up to.
   Someone with no account can open one here.
 - **Flyxcoin** is the market: the price over a day, a week, a month, or the
   season, your position, and a panel that buys and sells at the same price and
@@ -287,7 +287,7 @@ can do in chat, from the same account.
   trophies. Your own adds your career, your progress toward each badge, and the
   choice of title. The bot leaves
   other members' careers and progress out of what it sends.
-- **The games** each have their own page: the Derby, the Heist, blackjack,
+- **Games** lists every game, and each has its own page: the Derby, the Heist, blackjack,
   mines, crash, roulette, slots, the jackpot, war, coinflip, dice, rock paper
   scissors, and the lottery. Tic-tac-toe needs an opponent in Discord, so its
   page explains how to challenge one.

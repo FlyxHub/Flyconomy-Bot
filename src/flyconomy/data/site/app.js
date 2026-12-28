@@ -138,9 +138,16 @@ async function act(action, more = {}) {
 }
 
 // ------------------------------------------------------------ small pieces
-const COLOURS = ["--orange", "--red", "--blue", "--yellow", "--up"];
+const COLOURS = ["--brass", "--clay", "--slate", "--moss", "--bone"];
 const colourOf = id => COLOURS[[...String(id)].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 997, 7) % COLOURS.length];
 const avatar = (id, name, big = "") => html`<i class="avatar ${big}" style="--c: var(${colourOf(id)})" aria-hidden="true">${[...String(name)][0]?.toUpperCase() ?? "?"}</i>`;
+// The pictures are rendered stills, one per game and section, plus a few
+// cut-outs the games play with. They are decoration: the words are beside them.
+const VERSION = new URL(document.currentScript.src).search;
+const picture = name => `/site/${name}.webp${VERSION}`;
+const shot = name => html`<img class="shot" src="${picture(name)}" alt="" width="1200" height="750" decoding="async">`;
+const poster = (to, name, title, sub, live = false, wide = false) => html`<a class="poster ${wide ? "wide-one" : ""}" href="${to}" data-k="poster${to}">${shot(name)}<span><b>${title}</b><small class="${live ? "live" : ""}">${sub}</small></span></a>`;
+const banner = (name, title, about, more = "") => html`<header class="banner">${shot(name)}<div><h1>${title}</h1><p id="odds">${about}</p>${more}</div></header>`;
 const isMe = id => id === me().id;
 const nameOf = (id, name) => isMe(id) ? "You" : name;
 const doing = id => { const game = S.overview.playing[id]; return game ? `Playing ${gameName(game)}` : S.overview.titles[id] ?? ""; };
@@ -255,13 +262,13 @@ const PAGES = {};
 PAGES.home = {
   title: "Home",
   mount(main) {
-    put(main, html`<div id="notice"></div><div id="hello"></div><div id="round"></div><div class="tiles" id="tiles"></div>`);
+    put(main, html`<div id="notice"></div><div id="hello"></div><div id="round"></div><section class="section"><div class="head"><h2>What's on</h2><a href="/play">All games</a></div><div class="wall" id="wall"></div></section><section class="section" id="earn"></section>`);
   },
   draw() {
     const o = S.overview, c = S.casino, account = me().account;
     put($("notice"), eventNotice());
     if (!account) {
-      put($("hello"), html`<h1>Hi ${me().name}</h1><p style="margin: 10px 0 18px; max-width: 52ch">You have no account yet. Opening one puts $1,000 in your bank, and everything here and in Discord plays from it.</p><button class="primary" data-act="open">Open an account</button>`);
+      put($("hello"), banner("jackpot", `Hi ${me().name}`, "You have no account yet. Opening one puts $1,000 in your bank, and everything here and in Discord plays from it.", html`<button class="primary" data-act="open">Open an account</button>`));
     } else {
       if (!$("worth")) put($("hello"), html`<div class="head"><div><h1 class="worth" id="worth"></h1><p id="worth-change"></p></div><div class="row"><button data-cash="withdraw">Withdraw</button><button class="primary" data-cash="deposit">Deposit</button></div></div><div class="chart" id="worth-chart"></div><div id="ranges"></div>`);
       $("worth").textContent = money(worth());
@@ -269,20 +276,21 @@ PAGES.home = {
       drawHistory(body => {
         const points = live(body.members.find(m => m.id === me().id)?.points ?? [], worth());
         put($("worth-change"), html`${change(worth(), points[0][1])} ${rangeWords()}`);
-        chart($("worth-chart"), { label: `Your net worth ${rangeWords()}, now ${money(worth())}`, height: 170, from: points[0][1], series: [{ colour: trend(points), points }] });
+        chart($("worth-chart"), { label: `Your net worth ${rangeWords()}, now ${money(worth())}`, height: 220, from: points[0][1], series: [{ colour: trend(points), points }] });
       });
     }
     drawRacePanel($("round"));
-    const { heist, lottery, jackpot } = c, a = account;
-    const crew = heist && heist.phase !== "over" ? heist : null;
-    const t = o.tournament;
-    put($("tiles"), html`
-      ${tile("The Heist", "--red", crew ? `${crew.crew.length} of ${S.rules.heist_crew}` : "Five rooms", crew ? crew.phase === "lobby" ? "Crew gathering now" : "A crew is inside" : "Pick quiet or loud, and when to run", html`<a class="button" href="/play/heist">${crew?.phase === "lobby" && !crew.in ? "Join crew" : crew?.in ? "Back to it" : "Look in"}</a>`)}
-      ${tile("Lottery", "--yellow", money(lottery.pot), lottery.draws_at ? html`Draws in <span data-clock="lottery"></span>` : plural(lottery.entrants, "ticket") + " sold", html`<a class="button" href="/play/lottery">${lottery.entered ? "You're in" : "Buy ticket"}</a>`)}
-      ${tile("Mine", "--blue", a?.miner ? `${me().mine_chance}%` : "No miner", a?.miner ? "Chance of a coin, once an hour" : "A miner digs for Flyxcoin", a?.miner ? html`<button data-act="mine" data-k="mine" data-ready="mine" data-says="Mine now">Mine now</button>` : html`<button data-act="miner" data-k="miner">Buy for ${money(me().miner_cost ?? 100)}</button>`)}
-      ${tile("Weekly tournament", "--up", money(t.winner_takes), `${plural(t.entrants, "player")} in. Best week at the house games wins`, me().in_tournament ? html`<a class="button" href="/economy#tournament">Standings</a>` : html`<button data-act="tournament" data-k="tournament">Enter for ${money(S.rules.tournament_fee)}</button>`)}
-      ${tile("Jackpot", "--blue", jackpot?.open ? money(jackpot.pot) : "No round", jackpot?.open ? plural(jackpot.entrants.length, "player") + " in" : "Everyone antes, one takes it", html`<a class="button" href="/play/jackpot">${jackpot?.open ? "Ante" : "Start one"}</a>`)}
-      ${tile("Beg", "--orange", "Free money", "A little, once a minute", html`<button data-act="beg" data-k="beg" data-ready="beg" data-says="Beg">Beg</button>`)}`);
+    const { derby, heist, lottery, jackpot } = c, a = account, t = o.tournament;
+    const crew = heist && heist.phase !== "over" ? heist : null, race = derby && derby.phase !== "over" ? derby : null;
+    put($("wall"), html`
+      ${poster("/play/heist", "heist", "Heist", crew ? crew.phase === "lobby" ? `Crew gathering, ${crew.crew.length} of ${S.rules.heist_crew}` : "A crew is inside" : "Five rooms, one crew. Pick quiet or loud, and when to run", crew, true)}
+      ${poster("/play/derby", "derby", "Derby", race ? race.phase === "betting" ? "Betting is open" : "They're running" : "Six runners, one winner", race)}
+      ${poster("/play/lottery", "lottery", "Lottery", html`${money(lottery.pot)}${lottery.draws_at ? html`, draws in <span data-clock="lottery"></span>` : ""}`)}
+      ${poster("/play/jackpot", "jackpot", "Jackpot", jackpot?.open ? `${money(jackpot.pot)}, ${plural(jackpot.entrants.length, "player")} in` : "One pot, one winner", jackpot?.open)}
+      ${poster("/economy#tournament", "hall", "Weekly tournament", t.entrants ? `${money(t.winner_takes)} to the winner${me().in_tournament ? ". You're in" : ""}` : "Nobody in yet this week")}`);
+    put($("earn"), a ? html`<h2>Earn</h2><div class="duo">
+      <div class="offer">${shot("miner")}<div><h3>Mine</h3><p>${a.miner ? `A ${me().mine_chance}% chance of a coin, once an hour` : "A miner digs for Flyxcoin, once an hour"}</p>${a.miner ? html`<button data-act="mine" data-k="mine" data-ready="mine" data-says="Mine now">Mine now</button>` : html`<button data-act="miner" data-k="miner">Buy a miner for ${money(me().miner_cost ?? 100)}</button>`}</div></div>
+      <div class="offer">${shot("coinflip")}<div><h3>Beg</h3><p>A little free money, once a minute</p><button data-act="beg" data-k="beg" data-ready="beg" data-says="Beg">Beg</button></div></div></div>` : "");
   },
   aside(node) {
     const rows = S.overview.leaderboards.net_worth, top = rows.slice(0, 6), mine = rows.slice(6).find(r => isMe(r.id)), badge = me().next_badge;
@@ -291,7 +299,6 @@ PAGES.home = {
       ${badge ? html`<section><h2>Next badge</h2><div class="pad"><div class="kv" style="padding: 0"><b>${badge.name}</b><span>${short(badge.progress).replace("$", "")} of ${short(badge.goal).replace("$", "")}</span></div><p>${badge.description}</p><div class="meter"><i style="width: ${badge.progress / badge.goal * 100}%"></i></div></div></section>` : ""}`);
   },
 };
-const tile = (name, colour, top, sub, buttons) => html`<section class="tile" style="--c: var(${colour})"><div class="top">${top}</div><div class="body"><h3>${name}</h3><p>${sub}</p><div class="row">${buttons}</div></div></section>`;
 function eventNotice() {
   const event = S.overview.event;
   return event ? html`<p class="notice"><b>${event.emoji} ${event.name}</b> until ${when(event.ends, 24)}. ${event.blurb.replace(/[`*]/g, "")}</p>` : "";
@@ -302,8 +309,8 @@ let trade = "buy";
 PAGES.flyxcoin = {
   title: "Flyxcoin",
   mount(main, aside) {
-    put(main, html`<h1 style="font-size: 22px; font-weight: 700">Flyxcoin</h1><div class="price" id="price"></div><p id="price-change" style="margin-top: 4px"></p><div class="chart" id="price-chart"></div><div id="ranges"></div><section class="section" id="position"></section><section class="section" id="market"></section>`);
-    put(aside, html`<section class="pad"><h2 style="padding: 0 0 14px">Trade</h2><div class="seg" role="group" aria-label="Buy or sell"><button data-trade="buy">Buy</button><button data-trade="sell">Sell</button></div>
+    put(main, html`<h1 class="ticker">Flyxcoin</h1><div class="price" id="price"></div><p id="price-change" style="margin-top: 4px"></p><div class="chart" id="price-chart"></div><div id="ranges"></div><section class="section" id="position"></section><section class="section" id="market"></section>`);
+    put(aside, html`<section class="ticket"><h2>Trade</h2><div class="seg" role="group" aria-label="Buy or sell"><button data-trade="buy">Buy</button><button data-trade="sell">Sell</button></div>
       <label class="field" style="margin-top: 14px">Coins <input id="coins" type="number" min="1" step="1" inputmode="numeric" value="1"></label>
       <div class="kv">Price<b id="t-price"></b></div><div class="kv line">Total<b id="t-total"></b></div>
       <div class="row"><button id="t-max">Max</button><button class="primary" id="t-go" style="flex: 2"></button></div>
@@ -345,7 +352,7 @@ PAGES.flyxcoin = {
       put($("price-change"), html`${change(now, points[0][1])} ${rangeWords()}`);
       chart($("price-chart"), { label: `Flyxcoin price ${rangeWords()}, now ${money(now)}`, height: 300, from: points[0][1], series: [{ colour: trend(points), points }] });
     });
-    put($("position"), html`<h2>Your position</h2>${a?.crypto ? html`<div class="stats"><div>Coins<b>${whole(a.crypto)}</b></div><div>Worth<b>${money(a.crypto * now)}</b></div><div>Of your net worth<b>${worth() ? Math.round(a.crypto * now / worth() * 100) : 0}%</b></div><div>Buys left today<b>${whole(me().flx_left)}</b></div></div>` : html`<p class="empty">You hold no coins. Buy some, or mine for them.</p>`}`);
+    put($("position"), html`<h2>Your position</h2><div class="offer">${shot("flyxcoin")}${a?.crypto ? html`<div class="stats"><div>Coins<b>${whole(a.crypto)}</b></div><div>Worth<b>${money(a.crypto * now)}</b></div><div>Of your net worth<b>${worth() ? Math.round(a.crypto * now / worth() * 100) : 0}%</b></div><div>Buys left today<b>${whole(me().flx_left)}</b></div></div>` : html`<p class="empty">You hold no coins. Buy some, or mine for them.</p>`}</div>`);
     put($("market"), html`<h2>Market</h2><div class="stats"><div>High in 24 hours<b>${money(o.day.high)}</b></div><div>Low in 24 hours<b>${money(o.day.low)}</b></div><div>In circulation<b>${plural(o.circulating, "coin")}</b></div><div>All coins worth<b>${money(o.circulating * now)}</b></div><div>Next price in<b data-clock="tick"></b></div></div>`);
   },
   aside() {
@@ -393,7 +400,7 @@ PAGES.economy = {
       const few = rows.filter((_, i) => i === rows.length - 1 || i % Math.ceil(rows.length / 10) === 0).reverse();
       put($("supply-table"), html`<table><tr><th>When</th>${PARTS.map(p => html`<th class="num">${p[0]}</th>`)}<th class="num">Total</th></tr>${few.map((r, i) => html`<tr><td>${i ? when(r[0], S.hours) : "Now"}</td>${PARTS.map(p => html`<td class="num">${money(r[p[2]])}</td>`)}<td class="num"><b>${money(sum(r))}</b></td></tr>`)}</table>`);
       const share = live(body.concentration.map(r => [r[0], r[1]]), e.top_share);
-      chart($("share-chart"), { label: `Share held by the richest tenth ${rangeWords()}, now ${e.top_share.toFixed(1)}%`, height: 160, axis: true, format: v => v.toFixed(1) + "%", series: [{ colour: "var(--blue)", points: share }] });
+      chart($("share-chart"), { label: `Share held by the richest tenth ${rangeWords()}, now ${e.top_share.toFixed(1)}%`, height: 160, axis: true, format: v => v.toFixed(1) + "%", series: [{ colour: "var(--banks)", points: share }] });
       this.ranking(body);
     });
     const t = o.tournament;
@@ -466,7 +473,7 @@ let hall = null, season = null;
 PAGES.hall = {
   title: "Hall of Fame",
   mount(main) {
-    put(main, html`<h1>Hall of Fame</h1><p style="margin-top: 8px; max-width: 60ch">Every season ends with the year. Balances start over and the final standings stay here for good, along with everyone's badges.</p><div id="hall"></div>`);
+    put(main, html`${banner("hall", "Hall of Fame", "Every season ends with the year. Balances start over and the final standings stay here for good, along with everyone's badges.")}<div id="hall"></div>`);
     main.onclick = e => { const to = e.target.closest("[data-season]")?.dataset.season; if (to) { season = Number(to); draw(); } };
     hall = null;
     api("/api/hall").then(body => { hall = body.seasons; season = hall[0]?.year ?? null; draw(); }).catch(error => toast(error.message));
@@ -496,24 +503,24 @@ PAGES.shop = {
     const a = me().account, { miners, security } = S.rules, coin = chance => chance / 100 * price();
     put($("notice"), eventNotice());
     put($("shop"), html`${a ? "" : html`<section class="panel"><div class="head"><p>You need an account before you can buy anything.</p><button class="primary" data-act="open">Open an account</button></div></section>`}
-      ${shelf("miner", "Miner", "--blue", miners, "Mine once an hour, from Home or with /mine in Discord. A better miner finds a coin more often.", "chance of a coin",
+      ${shelf("miner", "Miner", miners, "Mine once an hour, from Home or with /mine in Discord. A better miner finds a coin more often.", "chance of a coin",
         (t, below) => `About ${money(coin(t.chance))} each time you mine.${t.level > (a?.miner ?? 0) ? ` Pays for itself after ${plural(Math.ceil(t.cost / coin(t.chance - (below?.chance ?? 0))), "hour")} of mining.` : ""}`)}
-      ${shelf("security", "Wallet security", "--red", security, `Makes a robbery against you less likely to work. It never pays anything back. The examples assume ${money(LOOT)} in your wallet. Money in the bank can't be robbed at all.`, "of robberies work",
+      ${shelf("security", "Wallet security", security, `Makes a robbery against you less likely to work. It never pays anything back. The examples assume ${money(LOOT)} in your wallet. Money in the bank can't be robbed at all.`, "of robberies work",
         t => `Each attempt costs you ${money(t.chance / 100 * LOOT / 2)} on average.`)}`);
   },
   aside(node) {
     const a = me().account;
-    put(node, html`${a ? html`<section class="pad"><h2 style="padding: 0 0 6px">Your money</h2><div class="kv">Bank<b>${money(a.bank)}</b></div><div class="kv line">Wallet<b>${money(a.wallet)}</b></div><button class="wide" data-cash="deposit" style="margin-top: 8px">Deposit</button></section>` : ""}<section>${around()}</section>`);
+    put(node, html`${a ? html`<section class="ticket"><h2>Your money</h2><div class="kv">Bank<b>${money(a.bank)}</b></div><div class="kv line">Wallet<b>${money(a.wallet)}</b></div><button class="wide" data-cash="deposit" style="margin-top: 8px">Deposit</button></section>` : ""}<section>${around()}</section>`);
   },
 };
-function shelf(what, name, colour, tiers, about, unit, worth) {
+function shelf(what, name, tiers, about, unit, worth) {
   const a = me().account, have = a?.[what] ?? 0, most = Math.max(...tiers.map(t => t.chance));
   const left = tiers.reduce((sum, t) => sum + (t.level > have ? t.cost : 0), 0);
   // The key names the level, so a held Enter cannot run on and buy the next.
   const deal = t => t.level === have ? html`<b>Your level</b>` : t.level < have ? t.level ? "Owned" : "" : t.level > have + 1 || !a ? money(t.cost)
     : html`<button class="primary" data-act="${what}" data-k="${what}${t.level}" ${new Markup(a.bank < t.cost ? "disabled" : "")}>Buy for ${money(t.cost)}</button>${a.bank < t.cost ? html`<small>${money(t.cost - a.bank)} short</small>` : ""}`;
-  return html`<section class="panel"><div class="head"><h2>${name}</h2><span>${left ? `${money(left)} to max out` : "Maxed out"}</span></div><p style="max-width: 64ch">${about}</p>
-    <ol class="tiers" style="--c: var(${colour})">${tiers.map((t, i) => html`<li class="${t.level === have ? "me" : t.level > have ? "ahead" : ""}"><b>${t.level ? `Level ${t.level}` : "None"}</b><div><span><b>${t.chance}%</b> ${unit}</span><div class="meter"><i style="width: ${t.chance / most * 100}%"></i></div><small>${worth(t, tiers[i - 1])}</small></div><div class="deal">${deal(t)}</div></li>`)}</ol></section>`;
+  return html`<section class="panel shelf"><div class="banner">${shot(what)}<div><h2>${name}</h2><p>${about}</p><b>${left ? `${money(left)} to max out` : "Maxed out"}</b></div></div>
+    <ol class="tiers">${tiers.map((t, i) => html`<li class="${t.level === have ? "me" : t.level > have ? "ahead" : ""}"><b>${t.level ? `Level ${t.level}` : "None"}</b><div><span><b>${t.chance}%</b> ${unit}</span><div class="meter"><i style="width: ${t.chance / most * 100}%"></i></div><small>${worth(t, tiers[i - 1])}</small></div><div class="deal">${deal(t)}</div></li>`)}</ol></section>`;
 }
 
 // ----------------------------------------------------------------- profile
@@ -595,7 +602,7 @@ $("cash").addEventListener("keydown", e => { if (e.key === "Enter") $("cash-go")
 let page = null, param = null;
 function route() {
   const [, first, second] = location.pathname.split("/");
-  if (first === "play") return ["play", GAMES[second] ? second : "blackjack"];
+  if (first === "play") return GAMES[second] ? ["play", second] : ["games", null];
   if (first === "profile") return ["profile", second ?? null];
   return [PAGES[first] && first !== "home" ? first : "home", null];
 }
@@ -625,10 +632,10 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { document.b
 
 function drawFrame() {
   const day = S.overview.day.open, moved = (price() - day) / day * 100, a = me().account;
-  const here = location.pathname, link = (to, name, side = "", colour = null) => html`<a href="${to}" data-k="${to}" ${new Markup(here === to || (to === "/" && page === "home") || (page === "play" && to === `/play/${param}`) ? 'aria-current="page"' : "")}>${colour ? html`<i style="--c: var(${colour})"></i>` : ""}${name}<span>${side}</span></a>`;
-  put($("links"), html`${link("/", "Home")}${link("/flyxcoin", "Flyxcoin", html`<span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy")}${link("/shop", "Shop")}${link("/hall", "Hall of Fame")}<hr>${Object.entries(GAMES).map(([key, g]) => link(`/play/${key}`, g.name, g.side?.() ?? "", g.colour))}`);
-  put($("card"), html`<a class="card" href="/profile"><span class="who">${avatar(me().id, me().name)}<span><b>${me().name}</b><small>${me().title ?? "Your profile"}</small></span></span>${a ? html`<span class="kv">Wallet<b>${money(a.wallet)}</b></span><span class="kv">Bank<b>${money(a.bank)}</b></span>` : ""}</a>`);
-  $("bar-wallet").textContent = a ? money(a.wallet) : "";
+  const link = (to, name, on, side = "") => html`<a href="${to}" data-k="${to}" ${new Markup(on ? 'aria-current="page"' : "")}>${name}${side}</a>`;
+  const waiting = Object.keys(GAMES).filter(playingNow).length;
+  put($("links"), html`${link("/", "Home", page === "home")}${link("/play", "Games", page === "games" || page === "play", waiting ? html` <span class="live">Your turn</span>` : "")}${link("/flyxcoin", "Flyxcoin", page === "flyxcoin", html` <span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy", page === "economy")}${link("/shop", "Shop", page === "shop")}${link("/hall", "Hall of Fame", page === "hall")}`);
+  put($("card"), html`${a ? html`<span class="purse"><small>Wallet</small><b>${money(a.wallet)}</b></span><button data-cash="deposit" data-k="bar-deposit">Deposit</button>` : ""}<a class="face-link" href="/profile" data-k="me" aria-label="Your profile, ${me().name}" title="${me().name}">${avatar(me().id, me().name)}</a>`);
 }
 
 // Draws whatever the last polls said. Cheap to call: nothing that has not

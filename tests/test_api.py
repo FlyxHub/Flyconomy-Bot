@@ -27,7 +27,7 @@ from flyconomy import (
     tournament,
 )
 from flyconomy.cogs.admin import steer_market
-from flyconomy.cogs.api import SESSION_COOKIE, Api, is_local_host, top_share
+from flyconomy.cogs.api import SESSION_COOKIE, SITE_PICTURES, Api, is_local_host, top_share
 from flyconomy.cogs.economy import Economy
 from flyconomy.cogs.events import Events
 from flyconomy.cogs.gambling import Gambling
@@ -217,6 +217,15 @@ class TestApi:
     )
     async def test_every_address_serves_the_page(self, client, path):
         assert (await client.get(path)).content_type == "text/html"
+
+    async def test_every_game_has_a_picture(self, client):
+        script = await (await client.get("/site/games.js")).text()
+        games = re.findall(r"^GAMES\.(\w+) = ", script, re.MULTILINE)
+        assert len(games) == 14
+        for name in {*games, *SITE_PICTURES}:
+            served = await client.get(f"/site/{name}.webp")
+            assert served.headers["Content-Type"] == "image/webp"
+            assert (await served.read())[8:12] == b"WEBP"
 
     async def test_only_the_sites_own_files_are_served(self, client):
         assert (await client.get("/site/index.html")).status == 404
