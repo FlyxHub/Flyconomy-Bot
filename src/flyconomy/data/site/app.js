@@ -33,8 +33,51 @@ function put(node, content) {
   const text = markup(content);
   if (!node || node._drawn === text) return;
   const held = node.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  const was = new Map(REDUCED ? [] : [...node.querySelectorAll("[data-f]")].map(n => [n.dataset.f, n.offsetTop]));
   node.innerHTML = node._drawn = text;
+  // A list keeps its rows: one that moved slides there, and a new one drops in.
+  if (was.size) for (const n of node.querySelectorAll("[data-f]")) {
+    const top = was.get(n.dataset.f), by = top === undefined ? -20 : top - n.offsetTop;
+    if (by) n.animate([{ translate: `0 ${by}px`, opacity: top === undefined ? 0 : 1 }, { translate: "0 0", opacity: 1 }], { duration: 600, easing: "cubic-bezier(.2, .8, .3, 1)" });
+  }
   if (held) node.querySelector(`[data-k="${CSS.escape(held)}"]`)?.focus();
+}
+
+// ----------------------------------------------------------------- motion
+//
+// Runs a number from what it said to what it says now.
+const COUNTED = {};
+function count(id, value, format = money) {
+  const node = $(id), key = `${id} ${param ?? ""}`;
+  if (!node || node._to === value) return;
+  const from = node._shown ?? COUNTED[key] ?? 0, start = performance.now(), time = from ? 800 : 1500;
+  COUNTED[key] = node._to = value;
+  const step = now => {
+    if (node._to !== value) return;
+    const t = REDUCED || document.hidden || from === value ? 1 : Math.min(1, Math.max(0, now - start) / time);
+    node._shown = t < 1 ? from + (value - from) * (1 - (1 - t) ** 4) : value;
+    node.textContent = format(node._shown);
+    if (t < 1) requestAnimationFrame(step);
+  };
+  step(start);
+}
+// Moves the lit part of every choice to the one picked.
+function slide() {
+  for (const box of document.querySelectorAll(".seg, .tabs, .links")) {
+    const on = box.querySelector('[aria-pressed="true"], [aria-current]');
+    for (const [key, size] of [["x", on?.offsetLeft], ["y", on?.offsetTop], ["w", on?.offsetWidth], ["h", on?.offsetHeight]]) box.style.setProperty(`--${key}`, `${size ?? 0}px`);
+    // The first time it is just there, rather than flying in from the corner.
+    if (on?.offsetWidth) requestAnimationFrame(() => box.classList.add("slid"));
+  }
+}
+// Light in the city for whatever members have done since the last look.
+let heard = null;
+function shine() {
+  const rows = S.overview.activity, last = heard;
+  heard = Math.max(heard ?? 0, ...rows.map(a => a.at));
+  if (last === null) return;
+  const fresh = rows.filter(a => a.at > last), big = fresh.find(a => ["jackpot", "lottery"].includes(a.kind) || isMe(a.id) && a.kind === "won");
+  if (big ?? fresh[0]) CITY.shine((big ?? fresh[0]).id, Boolean(big));
 }
 
 // ----------------------------------------------------------------- server
@@ -61,6 +104,7 @@ async function poll() {
   if (casino.rules) S.rules = casino.rules;
   S.overview = overview;
   timeMe(overview.me);
+  shine();
   apply(casino);
 }
 async function pollCasino() {
@@ -147,11 +191,12 @@ const VERSION = new URL(document.currentScript.src).search;
 const picture = name => `/site/${name}.webp${VERSION}`;
 const shot = name => html`<img class="shot" src="${picture(name)}" alt="" width="1200" height="750" decoding="async">`;
 const poster = (to, name, title, sub, live = false, wide = false) => html`<a class="poster ${wide ? "wide-one" : ""}" href="${to}" data-k="poster${to}">${shot(name)}<span><b>${title}</b><small class="${live ? "live" : ""}">${sub}</small></span></a>`;
-const banner = (name, title, about, more = "") => html`<header class="banner">${shot(name)}<div><h1>${title}</h1><p id="odds">${about}</p>${more}</div></header>`;
+// The top of a page, in the sky: its name, a line about it, and whatever goes opposite.
+const hero = (title, about = "", side = "") => put($("hero"), html`<div class="hero"><div><h1>${title}</h1><p id="odds">${about}</p></div>${side}</div>`);
 const isMe = id => id === me().id;
 const nameOf = (id, name) => isMe(id) ? "You" : name;
 const doing = id => { const game = S.overview.playing[id]; return game ? `Playing ${gameName(game)}` : S.overview.titles[id] ?? ""; };
-const person = (id, name, sub, value) => html`<li class="${isMe(id) ? "me" : ""}"><a href="/profile/${id}">${avatar(id, name)}<span class="name"><b>${nameOf(id, name)}</b>${sub ? html`<small>${sub}</small>` : ""}</span><b>${value}</b></a></li>`;
+const person = (id, name, sub, value) => html`<li class="${isMe(id) ? "me" : ""}" data-f="${id}"><a href="/profile/${id}">${avatar(id, name)}<span class="name"><b>${nameOf(id, name)}</b>${sub ? html`<small>${sub}</small>` : ""}</span><b>${value}</b></a></li>`;
 const people = rows => html`<ul class="people">${rows}</ul>`;
 const change = (now, before, format = money) => {
   const d = now - before, share = before > 0 ? ` (${Math.abs(d / before * 100).toFixed(1)}%)` : "";
@@ -170,12 +215,13 @@ const DEEDS = {
   lottery: a => html`won the lottery, ${money(a.amount)}`,
 };
 const feed = (rows, none) => rows.length
-  ? html`<ul class="feed">${rows.map(a => html`<li><b>${nameOf(a.id, a.who)}</b> ${DEEDS[a.kind](a)}</li>`)}</ul>`
+  ? html`<ul class="feed">${rows.map(a => html`<li data-f="${a.at} ${a.id} ${a.kind}"><b>${nameOf(a.id, a.who)}</b> ${DEEDS[a.kind](a)}</li>`)}</ul>`
   : html`<p class="empty">${none}</p>`;
 const around = (n = 8) => html`<h2>Around the server</h2>${feed(S.overview.activity.slice(0, n), "Quiet so far. Whatever anyone plays, trades or robs turns up here.")}`;
 
 const RANGES = [[24, "Day", "in the last day"], [168, "Week", "in the last week"], [744, "Month", "in the last month"], [8784, "Season", "this season"]];
-const ranges = () => html`<div class="tabs" role="group" aria-label="How far back">${RANGES.map(([h, name]) => html`<button data-hours="${h}" data-k="h${h}" aria-pressed="${S.hours === h}">${name}</button>`)}</div>`;
+const ranges = () => RANGES.map(([h, name]) => html`<button data-hours="${h}" data-k="h${h}" aria-pressed="${S.hours === h}">${name}</button>`);
+const rangeBox = html`<div class="tabs" id="ranges" role="group" aria-label="How far back"></div>`;
 const rangeWords = () => RANGES.find(r => r[0] === S.hours)[2];
 document.addEventListener("click", e => {
   const button = e.target.closest("[data-hours]");
@@ -191,9 +237,9 @@ document.addEventListener("click", e => {
 const when = (seconds, hours) => new Date(seconds * 1000).toLocaleString("en-US", hours <= 24 ? { hour: "numeric", minute: "2-digit" } : hours <= 168 ? { weekday: "short", hour: "numeric" } : { month: "short", day: "numeric" });
 function chart(box, { series, label, format = money, height = 200, stacked = false, axis = false, from = null }) {
   if (!box) return;
-  const count = series[0]?.points.length ?? 0, width = box.clientWidth;
-  if (count < 2) { put(box, html`<div class="none" style="height: ${height}px">The bot keeps a point every hour. The line starts once there are two.</div>`); box._key = null; return; }
-  const key = JSON.stringify([width, height, label, count, series.map(s => [s.colour, s.points[0], s.points.at(-1)])]);
+  const points = series[0]?.points.length ?? 0, width = box.clientWidth;
+  if (points < 2) { put(box, html`<div class="none" style="height: ${height}px">The bot keeps a point every hour. The line starts once there are two.</div>`); box._key = null; return; }
+  const key = JSON.stringify([width, height, label, points, series.map(s => [s.colour, s.points[0], s.points.at(-1)])]);
   if (box._key === key) return;
   box._key = key;
   const times = series[0].points.map(p => p[0]);
@@ -205,11 +251,14 @@ function chart(box, { series, label, format = money, height = 200, stacked = fal
   const x = t => left + (times[t] - times[0]) / (times.at(-1) - times[0]) * (width - left - right);
   const y = v => 8 + (1 - (v - low) / (high - low)) * (height - 16 - foot);
   const path = v => v.map((n, t) => `${t ? "L" : "M"}${x(t).toFixed(1)} ${y(n).toFixed(1)}`).join("");
+  // Drawn in only when it is a different stretch of time, not on every poll.
+  const fresh = box._span !== S.hours, shade = `${box.id}-shade`;
+  box._span = S.hours;
   let shapes = "";
   if (axis) for (const n of [low + (high - low) / 3, low + (high - low) * 2 / 3, high]) shapes += `<path d="M0 ${y(n)}H${width - right}" stroke="var(--on)"/><text x="${width}" y="${y(n) + 4}" text-anchor="end">${format === money ? short(n) : format(n)}</text>`;
   if (from !== null) shapes += `<path d="M0 ${y(from)}H${width}" stroke="var(--bar)" stroke-dasharray="2 6"/>`;
   tops.forEach((v, i) => {
-    if (!stacked) { shapes += `<path d="${path(v)}" fill="none" stroke="${series[i].colour}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(count - 1)}" cy="${y(v.at(-1))}" r="5" fill="${series[i].colour}"/>`; return; }
+    if (!stacked) { shapes += `<defs><linearGradient id="${shade}" x2="0" y2="1"><stop stop-color="${series[i].colour}" stop-opacity=".3"/><stop offset="1" stop-color="${series[i].colour}" stop-opacity="0"/></linearGradient></defs><path class="${fresh ? "shade" : ""}" d="${path(v)}V${height - foot}H0Z" fill="url(#${shade})"/><path class="${fresh ? "trace" : ""}" ${fresh ? 'pathLength="1"' : ""} d="${path(v)}" fill="none" stroke="${series[i].colour}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle class="now" cx="${x(points - 1)}" cy="${y(v.at(-1))}" r="5" fill="${series[i].colour}"/><circle cx="${x(points - 1)}" cy="${y(v.at(-1))}" r="5" fill="${series[i].colour}"/>`; return; }
     const under = i ? tops[i - 1] : v.map(() => 0);
     const back = under.map((n, t) => `L${x(t).toFixed(1)} ${y(n).toFixed(1)}`).reverse().join("");
     shapes = `<path d="${path(v)}${back}Z" fill="${series[i].colour}" stroke="var(--panel)" stroke-width="2"/>` + shapes;
@@ -227,13 +276,13 @@ function chart(box, { series, label, format = money, height = 200, stacked = fal
     if (t === null) return;
     mark.removeAttribute("hidden");
     mark.innerHTML = `<path d="M${x(t)} 0V${height - foot}" stroke="var(--bar)"/>` + tops.map((v, i) => `<circle cx="${x(t)}" cy="${y(v[t])}" r="4.5" fill="${series[i].colour}" stroke="var(--panel)" stroke-width="2"/>`).join("");
-    tip.innerHTML = markup(html`${series.length > 1 ? [...series].reverse().map(s => html`<span><i class="swatch" style="--c: ${s.colour}"></i>${s.name} <b>${format(s.points[t][1])}</b></span>`) : html`<b>${format(values[0][t])}</b><br>`}${t === count - 1 ? "Now" : when(times[t], S.hours)}`);
+    tip.innerHTML = markup(html`${series.length > 1 ? [...series].reverse().map(s => html`<span><i class="swatch" style="--c: ${s.colour}"></i>${s.name} <b>${format(s.points[t][1])}</b></span>`) : html`<b>${format(values[0][t])}</b><br>`}${t === points - 1 ? "Now" : when(times[t], S.hours)}`);
     tip.style.left = Math.min(Math.max(0, x(t) - tip.offsetWidth / 2), width - tip.offsetWidth) + "px";
   };
   const nearest = e => {
     const at = (e.clientX - svg.getBoundingClientRect().left) / svg.clientWidth * width;
     let best = 0;
-    for (let t = 1; t < count; t++) if (Math.abs(x(t) - at) < Math.abs(x(best) - at)) best = t;
+    for (let t = 1; t < points; t++) if (Math.abs(x(t) - at) < Math.abs(x(best) - at)) best = t;
     show(best);
   };
   svg.onpointermove = svg.onpointerdown = nearest;
@@ -242,7 +291,7 @@ function chart(box, { series, label, format = money, height = 200, stacked = fal
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!step) return;
     e.preventDefault();
-    show(Math.min(count - 1, Math.max(0, (box._at ?? count) + step)));
+    show(Math.min(points - 1, Math.max(0, (box._at ?? points) + step)));
   };
 }
 const trend = points => points.at(-1)[1] >= points[0][1] ? "var(--up)" : "var(--down)";
@@ -268,14 +317,17 @@ PAGES.home = {
     const o = S.overview, c = S.casino, account = me().account;
     put($("notice"), eventNotice());
     if (!account) {
-      put($("hello"), banner("jackpot", `Hi ${me().name}`, "You have no account yet. Opening one puts $1,000 in your bank, and everything here and in Discord plays from it.", html`<button class="primary" data-act="open">Open an account</button>`));
+      hero(`Hi ${me().name}`, html`You have no account yet. Opening one puts $1,000 in your bank, and a tower of your own in the city.<span class="row"><button class="primary" data-act="open">Open an account</button></span>`);
     } else {
-      if (!$("worth")) put($("hello"), html`<div class="head"><div><h1 class="worth" id="worth"></h1><p id="worth-change"></p></div><div class="row"><button data-cash="withdraw">Withdraw</button><button class="primary" data-cash="deposit">Deposit</button></div></div><div class="chart" id="worth-chart"></div><div id="ranges"></div>`);
-      $("worth").textContent = money(worth());
+      if (!$("worth")) {
+        put($("hero"), html`<div class="hero"><div><h1 class="worth" id="worth"></h1><p id="worth-change">Your net worth</p><div class="row"><button class="primary" data-cash="deposit">Deposit</button><button data-cash="withdraw">Withdraw</button></div></div></div>`);
+        put($("hello"), html`<div class="chart" id="worth-chart"></div>${rangeBox}`);
+      }
+      count("worth", worth());
       put($("ranges"), ranges());
       drawHistory(body => {
         const points = live(body.members.find(m => m.id === me().id)?.points ?? [], worth());
-        put($("worth-change"), html`${change(worth(), points[0][1])} ${rangeWords()}`);
+        put($("worth-change"), html`Your net worth. ${change(worth(), points[0][1])} ${rangeWords()}`);
         chart($("worth-chart"), { label: `Your net worth ${rangeWords()}, now ${money(worth())}`, height: 220, from: points[0][1], series: [{ colour: trend(points), points }] });
       });
     }
@@ -309,7 +361,8 @@ let trade = "buy";
 PAGES.flyxcoin = {
   title: "Flyxcoin",
   mount(main, aside) {
-    put(main, html`<h1 class="ticker">Flyxcoin</h1><div class="price" id="price"></div><p id="price-change" style="margin-top: 4px"></p><div class="chart" id="price-chart"></div><div id="ranges"></div><section class="section" id="position"></section><section class="section" id="market"></section>`);
+    put($("hero"), html`<div class="hero"><div><h1 class="ticker">Flyxcoin</h1><div class="price" id="price"></div><p id="price-change"></p></div></div>`);
+    put(main, html`<div class="chart" id="price-chart"></div>${rangeBox}<section class="section" id="position"></section><section class="section" id="market"></section>`);
     put(aside, html`<section class="ticket"><h2>Trade</h2><div class="seg" role="group" aria-label="Buy or sell"><button data-trade="buy">Buy</button><button data-trade="sell">Sell</button></div>
       <label class="field" style="margin-top: 14px">Coins <input id="coins" type="number" min="1" step="1" inputmode="numeric" value="1"></label>
       <div class="kv">Price<b id="t-price"></b></div><div class="kv line">Total<b id="t-total"></b></div>
@@ -345,7 +398,7 @@ PAGES.flyxcoin = {
   },
   draw() {
     const o = S.overview, a = me().account, now = price();
-    $("price").textContent = money(now);
+    count("price", now);
     put($("ranges"), ranges());
     drawHistory(body => {
       const points = live(body.prices, now);
@@ -369,7 +422,8 @@ let ranked = "net_worth", armed = null;
 PAGES.economy = {
   title: "Economy",
   mount(main) {
-    put(main, html`<div id="notice"></div><div class="head"><div><h1>Economy</h1><p>Every dollar and coin on the server.</p></div><div id="ranges"></div></div>
+    hero("Economy", "Every dollar and coin on the server.");
+    put(main, html`<div id="notice"></div>${rangeBox}
       <section class="panel"><div class="head"><div><h2>All money</h2><p id="supply-change"></p></div><b class="big" id="supply-total" style="font-size: 32px"></b></div><div class="legend" id="supply-legend"></div><div class="chart" id="supply-chart"></div><details><summary>Show as a table</summary><div class="scroll" id="supply-table"></div></details></section>
       <section class="panel"><div class="head"><div><h2>Richest 10%</h2><p id="share-note"></p></div><b class="big" id="share" style="font-size: 32px"></b></div><div class="chart" id="share-chart"></div></section>
       <section class="panel"><div class="head"><h2>Ranking</h2><div class="tabs" id="boards" role="group" aria-label="Rank by"></div></div><div class="scroll" id="ranking"></div></section>
@@ -388,7 +442,7 @@ PAGES.economy = {
     const o = S.overview, e = o.economy, total = e.banks + e.wallets + e.coins;
     put($("notice"), eventNotice());
     put($("ranges"), ranges());
-    $("supply-total").textContent = money(total);
+    count("supply-total", total);
     put($("supply-legend"), PARTS.map(([name, colour], i) => html`<div><i class="swatch" style="--c: ${colour}"></i>${name}<b>${money([e.banks, e.wallets, e.coins][i])}</b></div>`));
     $("share").textContent = e.top_share.toFixed(1) + "%";
     $("share-note").textContent = `of all money is held by ${e.top_count === 1 ? "one member" : plural(e.top_count, "member")} of ${whole(e.accounts)}.`;
@@ -473,7 +527,8 @@ let hall = null, season = null;
 PAGES.hall = {
   title: "Hall of Fame",
   mount(main) {
-    put(main, html`${banner("hall", "Hall of Fame", "Every season ends with the year. Balances start over and the final standings stay here for good, along with everyone's badges.")}<div id="hall"></div>`);
+    hero("Hall of Fame", "Every season ends with the year. Balances start over, and the final standings stay here for good.");
+    put(main, html`<div id="hall"></div>`);
     main.onclick = e => { const to = e.target.closest("[data-season]")?.dataset.season; if (to) { season = Number(to); draw(); } };
     hall = null;
     api("/api/hall").then(body => { hall = body.seasons; season = hall[0]?.year ?? null; draw(); }).catch(error => toast(error.message));
@@ -497,7 +552,8 @@ const LOOT = 100000; // The wallet the robbery examples are worked out on.
 PAGES.shop = {
   title: "Shop",
   mount(main) {
-    put(main, html`<h1>Shop</h1><p style="margin-top: 8px; max-width: 60ch">Upgrades are paid for from your bank, bought one level at a time, and last until the season ends.</p><div id="notice"></div><div id="shop"></div>`);
+    hero("Shop", "Upgrades are paid for from your bank, bought one level at a time, and last until the season ends.");
+    put(main, html`<div id="notice"></div><div id="shop"></div>`);
   },
   draw() {
     const a = me().account, { miners, security } = S.rules, coin = chance => chance / 100 * price();
@@ -531,17 +587,17 @@ PAGES.profile = {
     profile = null;
     put(main, html`<div id="who"></div>`);
     this.load(id);
-    main.onchange = async e => {
+    $("hero").onchange = async e => {
       if (e.target.id !== "title") return;
       try { await act("title", { title: e.target.value || null }); } catch (error) { toast(error.message); }
       this.load(id);
     };
   },
-  unmount() { $("main").onchange = null; },
+  unmount() { $("hero").onchange = null; },
   async load(id) {
     const path = location.pathname;
     try { profile = await api(`/api/profile${id ? `?id=${encodeURIComponent(id)}` : ""}`); }
-    catch (error) { if (path === location.pathname) put($("who"), html`<h1>No profile</h1><p style="margin-top: 8px">${cap(error.message)}.</p>`); return; }
+    catch (error) { if (path === location.pathname) hero("No profile", `${cap(error.message)}.`); return; }
     if (path === location.pathname) draw();
   },
   draw() {
@@ -549,9 +605,9 @@ PAGES.profile = {
     if (!p) return;
     const a = p.own ? me().account : p.account, id = p.own ? me().id : location.pathname.split("/").pop();
     const earned = p.achievements.filter(b => b.earned_at), ahead = p.achievements.filter(b => !b.earned_at);
-    put($("who"), html`<div class="head"><div class="who">${avatar(id, p.name, "big")}<span><h1>${p.name}</h1><p>${p.title ?? (a ? "No title" : "")}</p></span></div>
-        ${p.own && p.titles.length ? html`<label class="field">Title <select id="title" data-k="title"><option value="">None</option>${p.titles.map(t => html`<option value="${t.key}" ${new Markup(p.title === t.name ? "selected" : "")}>${t.name}</option>`)}</select></label>` : ""}</div>
-      ${a ? html`<div class="stats section"><div>Net worth<b>${money(a.wallet + a.bank + a.crypto * price())}</b></div><div>Rank<b>${a.rank} of ${a.accounts}</b></div><div>Wallet<b>${money(a.wallet)}</b></div><div>Bank<b>${money(a.bank)}</b></div><div>Flyxcoin<b>${whole(a.crypto)}</b></div></div>` : html`<p class="section">${p.own ? "You have no account yet. Open one on Home." : ""}</p>`}
+    put($("hero"), html`<div class="hero"><div class="who">${avatar(id, p.name, "big")}<span><h1>${p.name}</h1>${p.own && p.titles.length ? html`<label class="titles">Title <select id="title" data-k="title"><option value="">None</option>${p.titles.map(t => html`<option value="${t.key}" ${new Markup(p.title === t.name ? "selected" : "")}>${t.name}</option>`)}</select></label>` : html`<p>${p.title ?? (a ? "No title" : "")}</p>`}</span></div></div>`);
+    CITY.scene("page", id);
+    put($("who"), html`${a ? html`<div class="stats"><div>Net worth<b>${money(a.wallet + a.bank + a.crypto * price())}</b></div><div>Rank<b>${a.rank} of ${a.accounts}</b></div><div>Wallet<b>${money(a.wallet)}</b></div><div>Bank<b>${money(a.bank)}</b></div><div>Flyxcoin<b>${whole(a.crypto)}</b></div></div>` : html`<p class="section">${p.own ? "You have no account yet. Open one on Home." : ""}</p>`}
       ${a ? html`<div class="stats"><div>Miner<b>Level ${a.miner}</b></div><div>Wallet security<b>Level ${a.security}</b></div><div>Robberies work<b>${a.rob_chance}%</b></div></div>` : ""}
       ${p.own && a ? html`<a class="button" href="/shop">Upgrade in the shop</a>` : ""}
       ${p.trophies.length ? html`<section class="section"><h2>Trophies</h2><div class="badges">${p.trophies.map(t => html`<div class="badge"><span aria-hidden="true">${t.emoji}</span><h3>${t.name}</h3><p>${money(t.net_worth)}, of ${plural(t.accounts, "member")}</p></div>`)}</div></section>` : ""}
@@ -606,27 +662,37 @@ function route() {
   if (first === "profile") return ["profile", second ?? null];
   return [PAGES[first] && first !== "home" ? first : "home", null];
 }
+// Changes page under a crossfade where the browser has one.
+function visit() {
+  if (REDUCED || document.hidden || !document.startViewTransition) return go();
+  document.startViewTransition(() => go()).finished.catch(() => {});
+}
 function go(focus = true) {
   const [name, value] = route();
   if (page) PAGES[page].unmount?.();
-  $("main")._drawn = $("aside")._drawn = null;
-  $("aside").replaceChildren();
+  for (const part of ["hero", "main", "aside"]) { $(part)._drawn = null; $(part).replaceChildren(); }
   [page, param] = [name, value];
   document.body.classList.remove("menu");
   $("menu").setAttribute("aria-expanded", "false");
   document.title = `${name === "play" ? GAMES[value].name : PAGES[name].title} | Flyconomy`;
+  document.body.classList.toggle("at-home", name === "home");
+  CITY.scene(name === "home" ? "home" : name === "play" ? "game" : "page");
+  if (focus) scrollTo(0, 0);
   PAGES[name].mount($("main"), $("aside"), value);
   draw();
-  if (focus) { scrollTo(0, 0); $("main").focus({ preventScroll: true }); }
+  if (focus) $("page").focus({ preventScroll: true });
 }
 document.addEventListener("click", e => {
   const link = e.target.closest("a[href^='/']");
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button || link.target) return;
   e.preventDefault();
   if (link.getAttribute("href") !== location.pathname) window.history.pushState(null, "", link.href);
-  go();
+  visit();
 });
-addEventListener("popstate", () => go());
+addEventListener("popstate", visit);
+// Pressing someone's tower opens their profile.
+document.addEventListener("tower", e => { window.history.pushState(null, "", `/profile/${e.detail}`); visit(); });
+addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 24), { passive: true });
 $("menu").addEventListener("click", () => $("menu").setAttribute("aria-expanded", document.body.classList.toggle("menu")));
 document.addEventListener("keydown", e => { if (e.key === "Escape") { document.body.classList.remove("menu"); $("menu").setAttribute("aria-expanded", "false"); } });
 
@@ -635,7 +701,9 @@ function drawFrame() {
   const link = (to, name, on, side = "") => html`<a href="${to}" data-k="${to}" ${new Markup(on ? 'aria-current="page"' : "")}>${name}${side}</a>`;
   const waiting = Object.keys(GAMES).filter(playingNow).length;
   put($("links"), html`${link("/", "Home", page === "home")}${link("/play", "Games", page === "games" || page === "play", waiting ? html` <span class="live">Your turn</span>` : "")}${link("/flyxcoin", "Flyxcoin", page === "flyxcoin", html` <span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy", page === "economy")}${link("/shop", "Shop", page === "shop")}${link("/hall", "Hall of Fame", page === "hall")}`);
-  put($("card"), html`${a ? html`<span class="purse"><small>Wallet</small><b>${money(a.wallet)}</b></span><button data-cash="deposit" data-k="bar-deposit">Deposit</button>` : ""}<a class="face-link" href="/profile" data-k="me" aria-label="Your profile, ${me().name}" title="${me().name}">${avatar(me().id, me().name)}</a>`);
+  put($("card"), html`${a ? html`<span class="purse"><small>Wallet</small><b id="purse"></b></span><button data-cash="deposit" data-k="bar-deposit">Deposit</button>` : ""}<a class="face-link" href="/profile" data-k="me" aria-label="Your profile, ${me().name}" title="${me().name}">${avatar(me().id, me().name)}</a>`);
+  if (a) count("purse", a.wallet);
+  CITY.people(S.overview.leaderboards.net_worth, me().id);
 }
 
 // Draws whatever the last polls said. Cheap to call: nothing that has not
@@ -645,6 +713,7 @@ function draw() {
   drawFrame();
   PAGES[page].draw();
   PAGES[page].aside?.($("aside"));
+  slide();
   tick();
 }
 function tick() {
@@ -665,6 +734,8 @@ let resizing = 0;
 addEventListener("resize", () => { cancelAnimationFrame(resizing); resizing = requestAnimationFrame(draw); });
 
 document.addEventListener("DOMContentLoaded", async () => {
+  CITY.money = short;
+  CITY.start();
   if (localStorage.getItem("flyconomy.presenting")) document.body.classList.add("presenting");
   let lost = false, last = 0, working = false;
   const look = async all => {

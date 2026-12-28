@@ -90,6 +90,7 @@ SITE_PICTURES: Final = (
 #: What ``/site/<name>`` serves, and as what.
 SITE_FILES: Final = {
     "site.css": "text/css",
+    "city.js": "text/javascript",
     "app.js": "text/javascript",
     "games.js": "text/javascript",
     "icon.svg": "image/svg+xml",

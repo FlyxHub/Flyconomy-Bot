@@ -31,6 +31,13 @@ function finish(body, text) {
   const r = body.result;
   apply(body);
   say(text, r.paid > r.stake ? "win" : "lose");
+  if (r.paid > r.stake) cheer();
+}
+// A win lights the table, and then the city from your tower outwards.
+function cheer() {
+  CITY.shine(me().id, true);
+  $("stage")?.classList.remove("won");
+  requestAnimationFrame(() => $("stage")?.classList.add("won"));
 }
 // A table with turns: draws it, and says how it went if that ended it.
 async function settle(body) {
@@ -38,6 +45,7 @@ async function settle(body) {
   if (param === t.game) await GAMES[t.game].show(t);
   apply(body);
   if (t.finished && param === t.game) say(t.result ?? "", t.paid > t.stake ? "win" : t.paid === t.stake ? "" : "lose");
+  if (t.finished && t.paid > t.stake) cheer();
 }
 const deal = (game, more = {}) => play(async () => settle(await post("/api/casino/deal", { game, bet: bet(), ...more })));
 const move = (name, more = {}) => play(async () => settle(await post("/api/casino/move", { move: name, ...more })));
@@ -65,7 +73,7 @@ document.addEventListener("click", e => {
 const ROOMS = [["With everyone", ["heist", "derby", "jackpot", "lottery", "tictactoe"]], ["At a table", ["blackjack", "crash", "mines", "roulette"]], ["One press", ["slots", "coinflip", "dice", "war", "rps"]]];
 PAGES.games = {
   title: "Games",
-  mount(main) { put(main, html`<h1>Games</h1><p class="lead">Every game here is the same one you play in Discord, on the same wallet.</p><div id="rooms"></div>`); },
+  mount(main) { hero("Games", "Every game here is the same one you play in Discord, on the same wallet."); put(main, html`<div id="rooms"></div>`); },
   draw() {
     put($("rooms"), ROOMS.map(([name, keys], i) => html`<section class="section"><h2>${name}</h2><div class="wall ${i === 1 ? "four" : ""}">${keys.map((key, at) => {
       const g = GAMES[key], side = g.side();
@@ -81,8 +89,8 @@ PAGES.games = {
 PAGES.play = {
   mount(main, aside, key) {
     const g = GAMES[key];
-    put(main, html`<div class="slim">${banner(key, g.name, g.odds, html`<div id="top"></div>`)}</div>
-      <section class="table"><div class="stage" id="stage">${g.stage?.() ?? ""}</div>
+    hero(g.name, g.odds, html`<div id="top"></div>`);
+    put(main, html`<section class="table"><div class="stage" id="stage">${g.stage?.() ?? ""}</div>
       <div class="controls">${g.stakes === false ? "" : html`<div class="bet" id="betbox"><label class="field">Bet <input id="bet" type="number" min="1" step="1" inputmode="numeric" value="${S.bet}"></label><button data-bet="0.5">Half</button><button data-bet="2">Double</button><button data-bet="max">Max</button></div>`}
       <div class="act" id="acts">${g.acts?.() ?? ""}</div><p class="verdict" id="verdict" role="status"></p><p id="wallet-note"></p></div></section>`);
     g.mount?.();
@@ -376,18 +384,18 @@ GAMES.crash = {
     ctx.clearRect(0, 0, w, h);
     const now = c.live ? (performance.now() - c.start) / 1000 : c.end, mult = c.live ? Math.min(growth ** now, S.rules.crash_max) : c.final;
     const spanT = Math.max(8, now * 1.15), spanM = Math.max(2, mult * 1.15), x = t => 8 + t / spanT * (w - 90), y = m => h - 10 - (m - 1) / (spanM - 1) * (h - 100);
-    const colour = !c.live && !c.out ? "#d8434b" : "#e9e2d2";
+    const colour = !c.live && !c.out ? "#ff8a9e" : "#f6c14b";
     ctx.beginPath();
     for (let i = 0; i <= 80; i++) { const t = now * i / 80, m = Math.min(growth ** t, mult); i ? ctx.lineTo(x(t), y(m)) : ctx.moveTo(x(t), y(m)); }
     ctx.strokeStyle = colour; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.stroke();
-    ctx.lineTo(x(now), h); ctx.lineTo(x(0), h); ctx.closePath(); ctx.globalAlpha = .08; ctx.fillStyle = colour; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.lineTo(x(now), h); ctx.lineTo(x(0), h); ctx.closePath(); ctx.globalAlpha = .14; ctx.fillStyle = colour; ctx.fill(); ctx.globalAlpha = 1;
     // The rocket rides the end of its own line, and is gone once it crashes.
     if (c.live && ROCKET.complete) {
       const back = Math.max(0, now - .2);
       ctx.save(); ctx.translate(x(now), y(mult)); ctx.rotate(Math.atan2(y(mult) - y(growth ** back), Math.max(1, x(now) - x(back))) + Math.PI / 2);
       ctx.drawImage(ROCKET, -34, -74, 68, 136); ctx.restore();
     } else { ctx.beginPath(); ctx.arc(x(now), y(mult), 7, 0, 7); ctx.fill(); }
-    if (c.out) { ctx.fillStyle = "#46c08a"; ctx.beginPath(); ctx.arc(x(Math.log(c.out) / Math.log(growth)), y(c.out), 8, 0, 7); ctx.fill(); }
+    if (c.out) { ctx.fillStyle = "#4fdca0"; ctx.beginPath(); ctx.arc(x(Math.log(c.out) / Math.log(growth)), y(c.out), 8, 0, 7); ctx.fill(); }
     const readout = $("readout");
     readout.textContent = c.live ? `${mult.toFixed(2)}x` : c.out ? `${c.out.toFixed(2)}x` : `Crashed at ${mult.toFixed(2)}x`;
     readout.className = "readout" + (c.live ? "" : c.out ? " cashed" : " bust");
@@ -413,10 +421,10 @@ GAMES.roulette = {
   stage() {
     const red = new Set(S.rules.roulette_red), step = 360 / WHEEL.length, at = (r, d) => { const a = (d - 90) * Math.PI / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
     const pockets = WHEEL.map((p, i) => {
-      const a = i * step - step / 2, b = a + step, fill = p === 0 || p === "00" ? "#10583a" : red.has(p) ? "#96141b" : "#0c0c0e";
-      return `<path d="M${at(104, a)}A104 104 0 0 1 ${at(104, b)}L${at(68, b)}A68 68 0 0 0 ${at(68, a)}Z" fill="${fill}" stroke="#b98d45" stroke-width=".8"/><text transform="rotate(${i * step}) translate(0 -89)" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="700" fill="#f4f2ed">${p}</text>`;
+      const a = i * step - step / 2, b = a + step, fill = p === 0 || p === "00" ? "#1a8a66" : red.has(p) ? "#c22a4d" : "#160c33";
+      return `<path d="M${at(104, a)}A104 104 0 0 1 ${at(104, b)}L${at(68, b)}A68 68 0 0 0 ${at(68, a)}Z" fill="${fill}" stroke="#e0a93f" stroke-width=".8"/><text transform="rotate(${i * step}) translate(0 -89)" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="700" fill="#f8f5ff">${p}</text>`;
     }).join("");
-    return new Markup(`<div class="wheel"><svg viewBox="-112 -112 224 224" role="img" aria-label="Roulette wheel"><circle r="111" fill="#2a140b" stroke="#b98d45"/><g id="spin">${pockets}<circle r="67" fill="#2a140b" stroke="#b98d45" stroke-width="2"/></g><g id="orbit"><circle id="ball" cy="-109" r="5" fill="#fff"/></g><text id="landed" text-anchor="middle" dominant-baseline="central" font-size="46" font-weight="700" fill="#f4f2ed"></text></svg></div><div class="picks" id="picks" style="max-width: 440px"><button data-pick="red">Red</button><button data-pick="black">Black</button><select id="pocket" aria-label="Or one pocket"><option value="">One pocket</option>${["0", "00", ...Array.from({ length: 36 }, (_, i) => i + 1)].map(p => `<option>${p}</option>`).join("")}</select></div>`);
+    return new Markup(`<div class="wheel"><svg viewBox="-112 -112 224 224" role="img" aria-label="Roulette wheel"><circle r="111" fill="#2c1a63" stroke="#e0a93f"/><g id="spin">${pockets}<circle r="67" fill="#2c1a63" stroke="#e0a93f" stroke-width="2"/></g><g id="orbit"><circle id="ball" cy="-109" r="5" fill="#fff"/></g><text id="landed" text-anchor="middle" dominant-baseline="central" font-size="46" font-weight="700" fill="#f8f5ff"></text></svg></div><div class="picks" id="picks" style="max-width: 440px"><button data-pick="red">Red</button><button data-pick="black">Black</button><select id="pocket" aria-label="Or one pocket"><option value="">One pocket</option>${["0", "00", ...Array.from({ length: 36 }, (_, i) => i + 1)].map(p => `<option>${p}</option>`).join("")}</select></div>`);
   },
   acts: () => html`<button class="primary" id="go">Spin</button>`,
   mount() {
@@ -485,7 +493,7 @@ GAMES.jackpot = {
   mount() { $("go").onclick = () => play(async () => { apply(await post("/api/casino/jackpot", { ante: bet() })); say(`You're in with ${money(bet())}.`); }); },
   draw() {
     const j = S.casino.jackpot, id = e => e.me ? me().id : e.name, inIt = j?.open && j.entrants.some(e => e.me);
-    $("pot").textContent = money(j?.pot ?? 0);
+    count("pot", j?.pot ?? 0);
     $("jackpot-status").textContent = !j ? "No round open. Ante to start one, and it goes up in Discord for everyone." : j.open ? `Round ${j.round} is open.` : j.refunded ? `Only one player anted in round ${j.round}, so it was refunded.` : j.winner ? `${j.won ? "You" : j.winner} won round ${j.round}: ${money(j.paid)}.` : `Round ${j.round} is closed.`;
     put($("entrants"), j?.entrants.map(e => html`<li class="${e.me ? "me" : ""}"><div class="person">${avatar(id(e), e.name)}<span class="name"><b>${e.me ? "You" : e.name}</b><small>${(e.chance * 100).toFixed(1)}% to win</small></span><b>${money(e.amount)}</b></div></li>`) ?? "");
     $("betbox").hidden = $("go").hidden = Boolean(inIt);
@@ -583,7 +591,7 @@ GAMES.lottery = {
   mount() { $("go").onclick = () => play(async () => { apply(await post("/api/casino/lottery", {})); say("Ticket bought. Good luck.", "win"); }); },
   draw() {
     const l = S.casino.lottery;
-    $("pot").textContent = money(l.pot);
+    count("pot", l.pot);
     put($("draw-note"), html`${plural(l.entrants, "ticket")} in draw ${l.draw}${l.draws_at ? html`, which runs in <b data-clock="lottery"></b>` : ""}.`);
     $("go").disabled = l.entered;
     $("go").textContent = l.entered ? "You're in this draw" : `Buy a ticket for ${money(l.price)}`;

@@ -322,6 +322,10 @@ shoulder, press **P** to put those tools away, and again to bring them back. The
 choice survives a reload. Someone who shares no server with the bot is turned
 away at sign-in.
 
+Behind every page is a city with one tower for each member, as tall as their net
+worth, and yours in gold. Point at a tower to see whose it is, or press it to open
+their profile. A win sends light through the windows from the winner's tower.
+
 The site works on a phone and follows the system's reduced-motion setting.
 
 The bot serves the dashboard itself, on port 8765, so there is nothing else

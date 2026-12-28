@@ -1,4 +1,5 @@
-"""Renders the website's pictures with Blender 5, all under the same studio light.
+"""Renders the website's pictures with Blender 5, all under the same light:
+a violet dusk with one gold lamp, which is the light over the site's city.
 
     blender -b -P art/studio.py -- src/flyconomy/data/site [names...]
 
@@ -1011,19 +1012,30 @@ def shoot(name):
     w = bpy.data.worlds.new("w")
     s.world = w
     w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.0035, 0.0037, 0.004, 1)
+    # The sky lights the scene violet, but the camera sees it as dark as the far
+    # floor, so there is no horizon line.
+    n, l = w.node_tree.nodes, w.node_tree.links
+    lit = n["Background"]
+    lit.inputs[0].default_value = (0.034, 0.012, 0.085, 1)
+    seen = n.new("ShaderNodeBackground")
+    seen.inputs[0].default_value = (0.012, 0.0055, 0.032, 1)
+    ray, mix = n.new("ShaderNodeLightPath"), n.new("ShaderNodeMixShader")
+    l.new(ray.outputs["Is Camera Ray"], mix.inputs[0])
+    l.new(lit.outputs[0], mix.inputs[1])
+    l.new(seen.outputs[0], mix.inputs[2])
+    l.new(mix.outputs[0], n["World Output"].inputs[0])
     frm, to, lens, stop = SCENES[name]()
     if name in ("heads", "tails"):
         area((-1.5, -9, 5), to, 5, 260, (1, 0.97, 0.92))
     if not cut:
         bpy.ops.mesh.primitive_plane_add(size=60)
-        done(bpy.context.object, mat("floor", "#101113", 0, 0.52, bump=0.03, scale=40))
-    area((-4, -2.5, 6), to, 3.2, 420, (1, 0.955, 0.89))
-    area((5, 2.6, 3.4), to, 0.9, 330, (0.82, 0.9, 1), 4.5)
-    area((-4.6, 3.6, 2.4), to, 0.8, 170, (1, 0.93, 0.85), 4)
+        done(bpy.context.object, mat("floor", "#44206b", 0, 0.42, bump=0.03, scale=40))
+    area((-4, -2.5, 6), to, 3.2, 430, (1, 0.9, 0.76))
+    area((5, 2.6, 3.4), to, 0.9, 520, (0.68, 0.36, 1), 4.5)
+    area((-4.6, 3.6, 2.4), to, 0.8, 170, (1, 0.6, 0.24), 4)
     f = Vector(frm)
-    area((f.x - 3.2, f.y + 0.6, 4.2), to, 2.6, 190, (1, 0.97, 0.93), 5)
-    area((f.x + 2.6, f.y - 0.4, 1.4), to, 1.2, 45, (0.86, 0.92, 1), 3)
+    area((f.x - 3.2, f.y + 0.6, 4.2), to, 2.6, 190, (0.95, 0.9, 1), 5)
+    area((f.x + 2.6, f.y - 0.4, 1.4), to, 1.2, 90, (0.7, 0.45, 1), 3)
     c = bpy.data.cameras.new("c")
     o = bpy.data.objects.new("c", c)
     bpy.context.collection.objects.link(o)

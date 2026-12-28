@@ -99,10 +99,17 @@ is lost. Keep that passing.
 `cogs/api.py` serves the website in `data/site/` and the JSON it reads, from inside the bot, on one
 port and one origin, switched on by `dashboard_enabled`. It is one page: every address in
 `SITE_PATHS` answers with `index.html`, and `app.js` works out what to draw from the path. `app.js`
-holds the frame and every page that is not a game, and `games.js` the games. No build step. The files are served as immutable under a hash of their
+holds the frame and every page that is not a game, `games.js` the games, and `city.js` the skyline
+behind every page. No build step. The files are served as immutable under a hash of their
 contents, so a new one goes in `SITE_FILES` or it is a 404. The pictures are stills rendered by
-`art/studio.py` in Blender, all under one light, and they hold the site's colour: everything
-around them is neutral, and green and red mean only money. A new game needs a scene there and its
+`art/studio.py` in Blender, all under the city's own light: violet, with one gold lamp. Gold is
+kept for the viewer, their money, and the one thing on a page to press; green and red mean only
+money. The city is the leaderboard drawn in WebGL2: one tower per member, as tall as their net
+worth, gold for the viewer, and nothing in it comes from anything but the overview, so it cannot
+show a member more than the leaderboard does. It stops drawing when it is off screen or the tab is
+hidden, halves its frame rate when only the water is moving, and is a single still under reduced
+motion, which every other animation here honours too. A win's light goes out only after `finish`
+or `settle` has shown the result. A new game needs a scene there and its
 name in `SITE_PICTURES`; `test_every_game_has_a_picture` fails without one. Names come from Discord, so markup is only
 ever built through the escaping ``html`` template there. It is in the bot's process because the
 database is: SQLite must not be shared over a network or opened by a second writer. Visitors
