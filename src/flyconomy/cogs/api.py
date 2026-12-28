@@ -83,7 +83,6 @@ SITE_FILES: Final = {
     "site.css": "text/css",
     "app.js": "text/javascript",
     "games.js": "text/javascript",
-    "skyline.js": "text/javascript",
     "icon.svg": "image/svg+xml",
 }
 
@@ -104,7 +103,7 @@ SITE_PATHS: Final = (
 #: The slice of members whose share of the money the dashboard tracks.
 TOP_FRACTION: Final = 0.10
 
-#: The most members the overview lists by name. Enough for every member of a
+#: The most members the overview sends titles for. Enough for every member of a
 #: community server; the cap only stops a huge one bloating a five-second poll.
 MEMBERS_SHOWN: Final = 300
 
@@ -734,8 +733,6 @@ class Api(BaseCog, name="Api"):
         members = await self.db.member_balances(market.price, MEMBERS_SHOWN)
         day = [p for _, p in await self.db.price_history(int(time.time()) - 86_400)]
         day.append(market.price)
-        # Read beside the balances, so a fee lands in both or in neither.
-        creator_fees = self.db.creator_fees
         market_body: dict[str, object] = {
             "price": market.price,
             # The band the walk lives in, so the dashboard draws the bot's
@@ -770,14 +767,6 @@ class Api(BaseCog, name="Api"):
                 "top_count": top_count(len(worths)),
                 "accounts": len(worths),
             },
-            # [id, name, cash, coins]: cash and coins apart, so the page
-            # can tell members acting from the price moving under them.
-            "members": [[str(m.user_id), self._name(m.user_id), m.cash, m.coins] for m in members],
-            # [creator id, fees paid since startup], so the live feed can take
-            # the fees out of the creator's moves rather than announce them.
-            "creator_fees": [str(self.settings.creator_tax_user_id), creator_fees]
-            if self.settings.creator_tax_user_id is not None
-            else None,
             "schedule": {
                 "tick": {
                     "at": self._next_run("Market", "tick_loop"),

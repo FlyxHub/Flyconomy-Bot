@@ -99,8 +99,7 @@ is lost. Keep that passing.
 `cogs/api.py` serves the website in `data/site/` and the JSON it reads, from inside the bot, on one
 port and one origin, switched on by `dashboard_enabled`. It is one page: every address in
 `SITE_PATHS` answers with `index.html`, and `app.js` works out what to draw from the path. `app.js`
-holds the frame and every page that is not a game, `games.js` the games, `skyline.js` the three.js
-city that only Economy loads. No build step. The files are served as immutable under a hash of their
+holds the frame and every page that is not a game, and `games.js` the games. No build step. The files are served as immutable under a hash of their
 contents, so a new one goes in `SITE_FILES` or it is a 404. Names come from Discord, so markup is only
 ever built through the escaping ``html`` template there. It is in the bot's process because the
 database is: SQLite must not be shared over a network or opened by a second writer. Visitors
@@ -128,11 +127,8 @@ is always valued at the price of its own snapshot. Hourly is the history, not th
 overview also carries the economy's live totals, valued at the same price as the rest of that
 response, and every snapshot-based chart ends on that live point. Without it a leaderboard's
 change and its amount, or the supply legend and the coins-held figure, describe different
-moments and the page contradicts itself. The skyline's beams come from
-comparing each poll's `members` with the last, which is why that list carries cash and coins
-apart rather than a net worth: Flyxcoin's price moves every member's net worth at once, and
-counting that as activity would make every tick look like the whole server played. The activity
-feed is not worked out that way: `Database.activity` is a short in-memory list that each money move
+moments and the page contradicts itself. The activity
+feed is not worked out from balances: `Database.activity` is a short in-memory list that each money move
 adds to once it has gone through, so a line can only describe something that happened. It is lost on
 a restart, and `purge_user` drops the member's lines. History is thinned in SQL to a few hundred
 points, or a season's would be megabytes. The

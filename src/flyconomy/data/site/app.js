@@ -365,7 +365,6 @@ PAGES.economy = {
     put(main, html`<div id="notice"></div><div class="head"><div><h1>Economy</h1><p>Every dollar and coin on the server.</p></div><div id="ranges"></div></div>
       <section class="panel"><div class="head"><div><h2>All money</h2><p id="supply-change"></p></div><b class="big" id="supply-total" style="font-size: 32px"></b></div><div class="legend" id="supply-legend"></div><div class="chart" id="supply-chart"></div><details><summary>Show as a table</summary><div class="scroll" id="supply-table"></div></details></section>
       <section class="panel"><div class="head"><div><h2>Richest 10%</h2><p id="share-note"></p></div><b class="big" id="share" style="font-size: 32px"></b></div><div class="chart" id="share-chart"></div></section>
-      <section class="panel"><h2>Skyline</h2><p>Each building is a member, as tall as their net worth. Blue windows are cash, and the yellow tower on top is Flyxcoin. A beam goes up when a balance moves. Drag to look around.</p><div class="sky"><canvas id="skyline" role="img" aria-label="A city with one building for each member, as tall as their net worth"></canvas><p id="skyline-median"></p><div class="tip" id="skyline-tip" hidden></div></div></section>
       <section class="panel"><div class="head"><h2>Ranking</h2><div class="tabs" id="boards" role="group" aria-label="Rank by"></div></div><div class="scroll" id="ranking"></div></section>
       <section class="panel" id="tournament"></section>
       <section class="panel" id="bounties"></section>
@@ -375,10 +374,9 @@ PAGES.economy = {
       if (to) { ranked = to; draw(); }
       ownerClick(e);
     };
-    loadSkyline();
     if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
   },
-  unmount() { $("main").onclick = null; armed = null; window.stopSkyline?.(); },
+  unmount() { $("main").onclick = null; armed = null; },
   draw() {
     const o = S.overview, e = o.economy, total = e.banks + e.wallets + e.coins;
     put($("notice"), eventNotice());
@@ -404,7 +402,6 @@ PAGES.economy = {
       ${t.last ? html`<p style="margin-top: 14px">${t.last.winner ? html`Last week <b>${t.last.winner}</b> took ${money(t.last.paid)}.` : "Nobody qualified last week."}</p>` : ""}`);
     put($("bounties"), html`<h2>Bounties</h2>${o.bounties.open.length ? html`<p>Rob one of these members and collect what is on them. Post one with <b>/bounty</b> in Discord.</p><div class="scroll"><table>${o.bounties.open.map(r => html`<tr><td>${memberLink(r)}</td><td class="num"><b>${money(r.amount)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has a price on them. Post one with <b>/bounty</b> in Discord.</p>`}`);
     if (o.viewer.admin) put($("owner"), ownerTools());
-    window.skylineUpdate?.(S.overview);
   },
   ranking(body) {
     const rows = S.overview.leaderboards[ranked], net = ranked === "net_worth";
@@ -463,22 +460,6 @@ function present(on) {
 document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, select") && S.overview?.viewer.admin) present(!document.body.classList.contains("presenting"));
 });
-
-// The city is drawn by three.js, which only this page needs.
-let skylineLoading = null;
-function loadScript(src, integrity) {
-  return new Promise((done, failed) => {
-    const script = Object.assign(document.createElement("script"), { src, onload: done, onerror: failed });
-    if (integrity) Object.assign(script, { integrity, crossOrigin: "anonymous" });
-    document.head.append(script);
-  });
-}
-async function loadSkyline() {
-  skylineLoading ??= loadScript("https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js", "sha384-RRHfJ6w1mTlKUBMYT/hvnRiOzEB/vyRV3DrQOseb6oYfvaZSfdd0byS4bHps0k2R")
-    .then(() => loadScript(`/site/skyline.js?v=${document.body.dataset.version}`));
-  try { await skylineLoading; } catch { skylineLoading = null; }
-  if (page === "economy" && window.startSkyline) startSkyline(S.overview);
-}
 
 // ------------------------------------------------------------ hall of fame
 let hall = null, season = null;

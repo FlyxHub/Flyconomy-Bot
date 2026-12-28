@@ -416,9 +416,6 @@ class Database:
         # A single connection cannot interleave transactions, so multi-statement
         # operations take this lock to serialize themselves.
         self._lock = asyncio.Lock()
-        # Every creator tax paid since startup, so the dashboard's live feed
-        # can tell the creator's own play from the fees landing in their bank.
-        self.creator_fees = 0
         # ponytail: in memory, so a restart empties it. It is a feed of what is
         # happening, not a record; a table if anyone wants to scroll back.
         self.activity: deque[Activity] = deque(maxlen=ACTIVITY_KEPT)
@@ -1697,7 +1694,6 @@ class Database:
                     "UPDATE bank SET bank = bank + ? WHERE user = ?",
                     (split.creator_share, creator_id),
                 )
-                self.creator_fees += split.creator_share
         self._note("paid", sender_id, split.net, other_id=recipient_id)
 
     # --------------------------------------------------------------- guide --

@@ -184,12 +184,6 @@ td a { display: flex; align-items: center; gap: 12px; text-decoration: none; }
 td a b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
 .scroll { overflow-x: auto; }
 details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; }
-.sky { position: relative; height: 420px; margin-top: 12px; border-radius: 12px; overflow: hidden; background: #0d0e10; }
-.sky canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
-.sky canvas:active { cursor: grabbing; }
-.sky #skyline-median { position: absolute; top: 10px; left: 14px; font-size: 13px; pointer-events: none; }
-.sky .tip { transform: translate(-50%, calc(-100% - 14px)); }
-.sky .tip span { display: block; }
 .owner { border: 1px dashed var(--bar); }
 .presenting .owner { display: none; }
 .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin-top: 12px; }
@@ -355,7 +349,6 @@ dialog .field, dialog #cashier-from, dialog .row { margin-top: 14px; }
   .podium b { font-size: 15px; }
   .grid { gap: 7px; }
   .stage { min-height: 240px; }
-  .sky { height: 320px; }
   .hide-small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

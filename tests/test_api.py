@@ -267,20 +267,6 @@ class TestApi:
             100 * richest / (alice.net_worth + bob.net_worth), abs=0.01
         )
 
-    async def test_the_overview_lists_every_member_with_cash_and_coins_apart(self, client, db):
-        await db.ensure_account(ALICE)
-        await db.ensure_account(BOB)
-        await db.add_crypto(BOB, 2)
-
-        body = await (await client.get("/api/overview")).json()
-
-        alice, bob = await db.get_account(ALICE), await db.get_account(BOB)
-        # Richest first, at the live price: Bob's coins put him on top.
-        assert body["members"] == [
-            [str(BOB), str(BOB), bob.wallet + bob.bank, 2],
-            [str(ALICE), str(ALICE), alice.wallet + alice.bank, 0],
-        ]
-
     async def test_the_schedule_is_read_from_the_bots_own_loops(self, client, bot):
         when = datetime.datetime(2026, 10, 12, 8, 0, tzinfo=datetime.UTC)
         bot.cogs["Economy"] = SimpleNamespace(interest_loop=SimpleNamespace(next_iteration=when))

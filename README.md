@@ -278,9 +278,8 @@ can do in chat, from the same account.
   season, your position, and a panel that buys and sells at the same price and
   daily limit as `/flx buy` and `/flx sell`.
 - **Economy** charts all the money on the server, split into banks, wallets, and
-  Flyxcoin, and the share held by the richest 10%. Below them are a night-city
-  skyline with a building per member, the full ranking, the tournament
-  standings, and the open bounties.
+  Flyxcoin, and the share held by the richest 10%. Below them are the
+  full ranking, the tournament standings, and the open bounties.
 - **Shop** lists every miner and wallet security level with its price and what it
   does, and sells you the next one at the same price as `/upgrade` and `/secure`.
 - **Hall of Fame** keeps the final standings of every closed season.
