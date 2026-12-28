@@ -6,7 +6,8 @@ import datetime
 import logging
 import random
 import time
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import discord
@@ -75,6 +76,29 @@ class BaseCog(commands.Cog):
     def limiter(self) -> SlidingWindowLimiter:
         """The shared per-member action budget."""
         return self.bot.limiter
+
+    def claim_cooldown(self, command: commands.Command[Any, ..., Any], user_id: int) -> None:
+        """Use up a member's turn at ``command`` without running it.
+
+        For the website, which does what the command does. The command keeps
+        its own timer, so there is one wait however it is used and not one each.
+
+        Raises:
+            commands.CommandOnCooldown: If they have not waited long enough.
+        """
+        # discord.py keys a user's bucket on `.author.id`, which is all this is.
+        who: Any = SimpleNamespace(author=SimpleNamespace(id=user_id))
+        bucket = command._buckets.get_bucket(who)
+        if bucket is not None:
+            wait = bucket.update_rate_limit()
+            if wait:
+                raise commands.CommandOnCooldown(bucket, wait, commands.BucketType.user)
+
+    def cooldown_left(self, command: commands.Command[Any, ..., Any], user_id: int) -> float:
+        """Seconds until a member may use ``command`` again, zero if they may now."""
+        who: Any = SimpleNamespace(author=SimpleNamespace(id=user_id))
+        bucket = command._buckets.get_bucket(who)
+        return bucket.get_retry_after() if bucket is not None else 0.0
 
     async def resolve_channel(self, channel_id: int) -> discord.abc.Messageable | None:
         """Look up a channel the bot posts to on its own, without a command.

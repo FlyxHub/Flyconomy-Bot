@@ -173,6 +173,16 @@ resets after it, so for one day the tables open right up. The odds don't change.
 - `/crash 500` — a multiplier climbs from 1.00x. Cash out before it crashes.
 - `/mines 500` — turn over tiles on a 4x4 board. Every safe one pays more; one mine takes the lot.
 
+## Everyone at once
+
+One race and one heist run at a time, so everybody ends up in the same one. The
+house pays, so somebody else winning never costs you.
+
+- `/derby 500` — calls a race and puts the card up. You have 40 seconds to back a runner with its button, or with `/derby 500 3` for your own stake. The favourite pays 2.97x and the outsider 19x. Alias `/race`.
+- `/heist 500` — gathers a crew of up to eight for 40 seconds, then goes in. Five rooms, and at each one the crew votes **quiet** (80% to get through) or **loud** (55%, and it pays more). After the first room you can walk out with your share. If the alarm goes off, everyone still inside loses their stake. Loud all the way to the vault pays 19x.
+
+All of these can be played on the website too.
+
 ════════════════════════════════════ 6 of 9 ════════════════════════════════════
 
 # 🎲 What each game actually costs you
@@ -188,15 +198,16 @@ War                47%, 6% tie     2x          0%
 Blackjack          how you play    2x / 2.5x   0.3% – 15.8%
 Crash              when you stop   your target 3%
 Mines              when you stop   up to 100x  3%
+Heist              when you stop   up to 19x   4%
 Slots              1 in 6          2x – 55x    4.17%
+Derby              5% to 32%       2.97x – 19x 5%
 Roulette, colour   18 in 38        2x          5.26%
 Roulette, pocket   1 in 38         35x         7.89%
 ```
 
 **No game in here has a positive expected value.** There is no grind, no
-pattern, and no clever loop that prints money — that's checked by a test on
-every build. The fair games are genuinely fair, and everything else quietly
-favours the house.
+pattern, and no loop that prints money. The fair games are genuinely fair, and
+everything else quietly favours the house.
 
 Blackjack is the exception worth studying: played well it's the best bet in the
 casino at about 0.3%, and played badly it's the worst thing on the list at 15.8%.
@@ -214,8 +225,6 @@ hit one, and the two cancel out exactly. Stopping early and going deep cost the
 same 3% too. The mine count buys a different *shape* of gamble, never a better
 one. The multiplier is capped at **100x**, and a board reaching it cashes itself
 out — past that point the tiles can only lose.
-
-Every game here can also be played on the dashboard: press **Play**.
 
 ════════════════════════════════════ 7 of 9 ════════════════════════════════════
 
@@ -285,13 +294,17 @@ Events never touch the casino's odds. There is no lucky hour at the tables.
 
 ## Achievements
 
-There are 23 badges to earn: your first bet, a 10x win, a $1,000,000 score,
-robbing a top-security wallet, winning the lottery, a max-level miner,
-your first billion, and more. They unlock on their own the moment you hit
-the milestone, and the bot says so in the channel.
+There are 45 badges to earn: your first bet, a 10x win, 25 Derby winners,
+cracking the vault, a podium finish, and more. Seven are **secret**, and
+nobody will tell you how. They unlock on their own the moment you hit the
+milestone, and the bot says so in the channel.
 
-They show as emoji at the bottom of `/balance`. The dashboard lists every
-badge with what earns it and how close you are.
+They show as emoji at the bottom of `/balance`. The website lists every badge
+with what earns it, how close you are, and how rare it is.
+
+`/title <badge>` wears one beside your name, on `/balance` and on the website.
+`/title` on its own takes it off. Every season you finish also earns a trophy
+you can wear, and `/halloffame` shows how each season ended.
 
 Badges are bragging rights and pay nothing. `/resetme` doesn't take them away.
 
@@ -303,10 +316,10 @@ Badges are bragging rights and pay nothing. `/resetme` doesn't take them away.
 - **Rate limit:** six game commands per 10 seconds, shared across every game.
 - **Cooldowns:** `beg` 60 seconds · `slots` 5 minutes · `mine` and `rob` 1 hour.
 - **Daily interest:** paid automatically at 8:00 AM to every account, 10% of your bank up to $10,000. You don't claim it, and you can't miss it.
-- **`/resetme` is a last resort, not a comeback.** It deletes everything you own — cash, coins, miner, security — and seeds you a fresh account. Reset again straight away and you get less: $1,000, then $500, then $250, then nothing. Leave it 24 hours and you're back to the full $1,000. Starting over is allowed; doing it four times in a day just leaves you with nothing.
+- **`/resetme` is a last resort, not a comeback.** It deletes everything you own — cash, coins, miner, security — and seeds you a fresh account. Reset again straight away and you get less: $1,000, then $500, then $250, then nothing. Leave it 24 hours and you're back to the full $1,000.
 - **Balances can't go negative.** A bet you can't cover is refused, not overdrawn.
 - **Nothing is stranded.** Every button — blackjack, crash, mines, tic-tac-toe — pays out or refunds on its own if you walk away mid-hand. A mines board you abandon cashes out at whatever it had reached.
-- **The season resets each January.** Only your badges carry over.
+- **The season resets each January.** Badges, trophies and titles carry over.
 
 ```
 BANKING     /balance  /deposit  /withdraw  /pay  /leaderboard  /wallets
@@ -315,8 +328,9 @@ DEFENCE     /secure
 ROBBERY     /rob @member  /bounty  /bounties
 FLYXCOIN    /flx info  /flx buy  /flx sell  /flx send
 CASINO      /coinflip  /dice  /rps  /roulette  /slots  /war
-            /blackjack  /crash  /mines
+            /blackjack  /crash  /mines  /derby  /heist
 TOGETHER    /jackpot  /tictactoe  /tournament  /lottery info  /lottery enter
+GLORY       /title  /halloffame
 ```
 
 One habit separates the people at the top of `/leaderboard` from everyone

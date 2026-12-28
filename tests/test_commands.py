@@ -60,6 +60,8 @@ ADDED_COMMANDS = {
     "tictactoe": ("ttt",),
     "lottery": (),
     "tournament": (),
+    "derby": ("race",),
+    "heist": (),
 }
 
 #: Non-game commands added after version 1.
@@ -68,6 +70,8 @@ ADDED_UTILITIES = {
     "pay": ("transfer",),
     "bounty": (),
     "bounties": (),
+    "title": (),
+    "halloffame": ("hof",),
 }
 
 ALL_MEMBER_COMMANDS = V1_MEMBER_COMMANDS | ADDED_COMMANDS | ADDED_UTILITIES

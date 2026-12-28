@@ -49,7 +49,7 @@ market's regime plus the daily Flyxcoin buying ledger one in migration 11, and t
 dashboard's price and balance history two in migration 12, and held one-player board stakes
 one in migration 13, bounties one in migration 14, the weekly tournament two in
 migration 15, achievements two (`career`, `achievements`) in migration 16, and closed seasons
-two (`seasons`, `season_standings`) in migration 17; the
+two (`seasons`, `season_standings`) in migration 17, and worn titles one in migration 18; the
 `bank` table is still untouched. A
 member with no `security` row is level 0, so that migration writes no rows at all — a per-member
 level that defaults to zero needs a table and a `LEFT JOIN`, not a sixth column on `bank`.
@@ -519,6 +519,16 @@ Three further layers, all in place because they cover different failure modes:
   enumerates all eight mine counts at every depth rather than sampling, and
   `tests/test_antiabuse.py` restates the bound where the other games' are. A payout schedule that
   is merely negative *on average* is not the same property and does not substitute.
+- **The Derby and the Heist are house games that members share.** `rounds.py` holds both.
+  Everyone stakes against the house, so nobody can hand anybody else a result, which is why they
+  report to the tournament while matches and the jackpot do not. Four things are load-bearing.
+  Every seat is a held wager, so a restart refunds it, and it settles once through
+  `views.settle_house_wager`, the same function every button game pays through. A race's winner is
+  drawn only once betting has closed and the animation is made up to fit, so nothing can leak it
+  and the odds are the card's rather than the animation's. A heist room is a fair bet whichever
+  route it takes and the edge comes off once, so voting, walking out and being outvoted all return
+  96%. And phases end by the clock through `advance()`, never by the tick, so a page polling a
+  round and Discord redrawing it cannot disagree. One of each runs at a time, server-wide.
 - **A player-chosen multiplier needs a cap, and the cap is not decoration.** Mines' schedule is
   fair at every depth, which means a cleared eight-mine board fairly pays 12,484x — $1.2B at the
   table limit, a fifth of the season's supply ceiling, from one press. `mines.MAX_MULTIPLIER`
@@ -581,6 +591,11 @@ so a refused move counts nothing. Awarding happens in one place,
 `_PlayerView._pay_out` for button games -- a new achievement needs a catalogue row and,
 if no counter exists for it, one `_add_career` call. Like the `resets` row, both tables
 survive `reset_account` and are cleared by `purge_user`.
+
+**A secret badge is left out on the server too.** `/api/profile` sends an unearned one as
+"Secret badge" with no name, goal, or progress. What a game must report for itself (a green pocket,
+a first-tile mine) goes to the settle call as a `feats` keyword; what a bet earns by its size or
+hour alone comes from `achievements.bet_feats`.
 
 The dashboard serves profiles from `/api/profile`, not the overview, so the five-second poll
 does not carry them. A viewer's own is full; anyone else's (opened from a leaderboard row)

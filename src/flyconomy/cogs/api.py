@@ -498,8 +498,24 @@ class Api(BaseCog, name="Api"):
         held = await self.db.earned_achievements(user_id)
         badges: list[dict[str, object]] = []
         for a in achievements.ALL:
-            if not own and a.key not in held:
-                continue
+            if a.key not in held:
+                if not own:
+                    continue
+                if a.secret:
+                    # Only that there is one. What earns it is the secret, so
+                    # it is left out here rather than hidden by the page.
+                    badges.append(
+                        {
+                            "emoji": "\N{BLACK QUESTION MARK ORNAMENT}",
+                            "name": "Secret badge",
+                            "description": "Nobody will tell you how.",
+                            "earned_at": None,
+                            "secret": True,
+                            "goal": 1,
+                            "progress": 0,
+                        }
+                    )
+                    continue
             badge: dict[str, object] = {
                 "emoji": a.emoji,
                 "name": a.name,

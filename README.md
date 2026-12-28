@@ -45,6 +45,8 @@ classic prefix command, such as `$balance`.
   - [Blackjack](#blackjack)
   - [Crash](#crash)
   - [Mines](#mines)
+  - [Flyx Derby](#flyx-derby)
+  - [The Heist](#the-heist)
   - [Slot machine paytable](#slot-machine-paytable)
 - [Develop and test](#develop-and-test)
 - [Architecture](#architecture)
@@ -84,7 +86,7 @@ classic prefix command, such as `$balance`.
 - **Server events.** Every few hours the bot announces an hour of Gold Rush,
   Charity Drive, or Crime Wave, or drops a briefcase of cash for the first
   member to grab.
-- **Achievements.** 23 badges for milestones across the whole economy, shown
+- **Achievements.** 45 badges, seven of them secret, for milestones across the whole economy, shown
   as emoji on `balance` and in full, with progress, on the dashboard.
 - **Leaderboards.** Rankings by total net worth and by undeposited wallet cash.
 
@@ -467,6 +469,8 @@ mentioning the bot works as a prefix too.
 | `pay <member> <amount>` | Sends bank money to another member, minus a 5% transfer tax. Minimum $100. Alias: `transfer`. |
 | `secure` | Raises your wallet security one level, paid from your bank balance. Alias: `security`. |
 | `leaderboard` | Ranks the top 10 members by net worth. Alias: `lb`. |
+| `title [badge]` | Wears one of your badges or season trophies beside your name. Leave it empty to take it off. |
+| `halloffame [season]` | Shows how a finished season ended. Alias: `hof`. |
 | `wallets` | Ranks the top 10 undeposited wallets, which are the best robbery targets. |
 | `resetme` | Deletes everything you own and seeds a fresh account. Never refused, but resets in a row seed less each time: $1,000, then $500, then $250, then nothing. Leave it 24 hours and the next one is worth $1,000 again. |
 
@@ -496,6 +500,8 @@ Every game stakes money from your wallet.
 | `blackjack <bet>` | Deals a hand against the dealer, with buttons to hit, stand, or double down. Alias: `bj`. |
 | `crash <bet>` | A multiplier climbs from 1.00x. Press Cash Out before it crashes to lock in the payout. |
 | `mines <bet> [mines]` | Turn over tiles on a 4x4 board for a rising multiplier. One mine ends the round. Not to be confused with `mine`, which mines Flyxcoin. |
+| `derby <bet> [runner]` | Calls a race and posts the card, or backs a runner in the one that is open. Alias: `race`. |
+| `heist <bet>` | Gathers a crew to rob a vault five rooms deep, or joins the one gathering. Walk out any time after the first room. |
 | `slots <bet>` | Spins three reels. Three of a kind returns 9x to 55x, and exactly two stars or two gems returns 2x. Cooldown: 5 minutes, shared with the casino page. Alias: `slot`. |
 | `war <bet>` | Draws a card against the dealer. The higher card returns 2x, and a tie is returned. |
 | `jackpot <ante>` | Antes into a shared pot that anyone can join for 60 seconds. One entrant wins it all. Alias: `jp`. |
@@ -780,6 +786,8 @@ this table if you win. The profit column is what you gain overall.
 | Blackjack | Depends on how you play | 2x stake, or 2.5x for a natural | 1x to 1.5x stake | 0.3% to 15.6% |
 | Crash | Depends on when you cash out | Whatever multiplier you cash out at | Multiplier minus 1, times stake | 3%, flat at every cash-out target |
 | Mines | Depends on when you cash out | The multiplier the board reached, up to 100x | Multiplier minus 1, times stake | 3%, flat at every depth and mine count |
+| Derby | 5% to 32% by runner | 2.97x to 19x | 1.97x to 18x stake | 5%, flat across the card |
+| Heist | Depends on when you walk out | What the rooms cleared are worth, up to 19x | Multiplier minus 1, times stake | 4%, flat on every route at every depth |
 | Jackpot | Your share of the pot | 95% of the pot | Pot less your ante and the cut | 5%, flat at every ante size |
 | Tic-tac-toe | However well you play | 95% of both stakes | Their stake, less the cut | 5% against an even opponent |
 
@@ -1288,6 +1296,43 @@ and leave the fifth for it.
 space is small enough to check exactly rather than sample—and fails if any depth
 returns more than 97%.
 
+### Flyx Derby
+
+One race runs at a time across the server. `derby <bet>` calls it and posts the
+card, which stakes nothing, because nobody can pick a runner before seeing the
+field. Anyone then has 40 seconds to back one runner, with the card's buttons at
+the caller's stake or with `derby <bet> <runner>` at their own.
+
+| Win chance | 32% | 24% | 18% | 13% | 8% | 5% |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pays | 2.97x | 3.96x | 5.28x | 7.31x | 11.88x | 19x |
+
+A winning bet returns `95 / chance` times the stake, so every runner carries the
+same 5% edge and there is no best one to back. The winner is drawn when betting
+closes, never before, and the race that members watch is made up to fit it. A
+race nobody backs is called off.
+
+### The Heist
+
+One heist runs at a time. `heist <bet>` gathers a crew of up to eight for 40
+seconds, then goes through five rooms. At each room everyone inside picks a
+route, or walks out with their share once the first room is behind them:
+
+| Route | Gets through | Multiplies the take by |
+| --- | --- | --- |
+| Quiet | 80% | 1.25 |
+| Loud | 55% | 1.82 |
+
+The crew takes the route most of it picked, and quiet on a tie. If the alarm goes
+off, everyone still inside loses their stake. Someone who doesn't pick within 20
+seconds walks out with their share, or tags along if it is the first room.
+
+Going through a room is a fair bet on what is already in the bag, whichever route
+it takes, and the house's 4% comes off once on the way in. So every plan returns
+96%: leaving early, seeing it through, or loud all the way for 19x. Everyone
+stakes against the house, so a bigger crew changes nobody's odds.
+`tests/test_rounds.py` enumerates every path.
+
 ### Slot machine paytable
 
 Three identical reels, each carrying six equally likely symbols, for 216
@@ -1351,6 +1396,7 @@ The suite is organized by concern:
 | `test_lottery.py` | The pot, entries, draws, and the rake. |
 | `test_blackjack.py` | The blackjack ruleset: hand values, soft aces, dealer policy, payouts. |
 | `test_crash.py` | The crash ruleset: the multiplier curve, the crash-point sampler, and its house edge. |
+| `test_rounds.py` | The Derby and the Heist: every runner's and every path's return, and the shared rounds that run them. |
 | `test_mines.py` | The mines ruleset and its view: the multiplier ladder, the flat edge at every depth, and the board's fit inside Discord's component budget. |
 | `test_jackpot.py` | The jackpot ruleset: the weighted draw, the house cut, and the single-entrant refund. |
 | `test_tictactoe.py` | The tic-tac-toe ruleset: wins, draws, and the best-of-three match. |
@@ -1396,6 +1442,9 @@ src/flyconomy/
 ├── database.py       SQLite access and schema migrations
 ├── blackjack.py      The blackjack ruleset, also free of any discord import
 ├── crash.py          The crash ruleset, also free of any discord import
+├── derby.py          The race ruleset, also free of any discord import
+├── heist.py          The heist ruleset, also free of any discord import
+├── rounds.py         The rounds members share: the race and the heist
 ├── mines.py          The mines ruleset, also free of any discord import
 ├── jackpot.py        The jackpot ruleset, also free of any discord import
 ├── tictactoe.py      The tic-tac-toe ruleset, also free of any discord import

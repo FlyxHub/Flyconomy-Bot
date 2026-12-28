@@ -16,7 +16,17 @@ from pathlib import Path
 
 import pytest
 
-from flyconomy import crash, economy, embeds, jackpot, mines, tictactoe, tournament
+from flyconomy import (
+    crash,
+    derby,
+    economy,
+    embeds,
+    heist,
+    jackpot,
+    mines,
+    tictactoe,
+    tournament,
+)
 from flyconomy.bot import describe_command_error
 from flyconomy.cogs.base import BaseCog
 from flyconomy.cogs.gambling import Gambling
@@ -191,6 +201,9 @@ class TestNoGameIsProfitable:
             "mines": mines.survival_probability(mines.DEFAULT_MINES, 6)
             * mines.multiplier_for(mines.DEFAULT_MINES, 6)
             - 1,
+            # Both enumerated in full in tests/test_rounds.py.
+            "derby": derby.payout(10_000, derby.Runner("x", 32)) * 32 / 1_000_000 - 1,
+            "heist": 0.8 * 0.55 * heist.payout(10_000, ["quiet", "loud"]) / 10_000 - 1,
         }
         for name, edge in edges.items():
             assert edge <= 1e-9, f"{name} pays players {edge:+.4f} per unit staked"

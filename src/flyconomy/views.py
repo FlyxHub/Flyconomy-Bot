@@ -9,15 +9,17 @@ what makes the view testable without a gateway connection.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import random
 import time
 from collections.abc import Callable
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import tasks
 
-from flyconomy import blackjack, crash, embeds, events, jackpot, mines, tictactoe
+from flyconomy import achievements, blackjack, crash, embeds, events, jackpot, mines, tictactoe
 from flyconomy.database import Database, JackpotState
 from flyconomy.errors import InsufficientFundsError
 from flyconomy.ratelimit import SlidingWindowLimiter
@@ -59,6 +61,62 @@ async def split_house_take(
             db.creator_fees += cut
 
 
+async def settle_house_wager(
+    db: Database,
+    user_id: int,
+    stake: int,
+    amount: int,
+    *,
+    reset_marker: float | None,
+    wager_id: int | None,
+    timezone: str,
+    rake: float,
+    creator_tax_rate: float,
+    creator_tax_user_id: int | None,
+    **feats: int,
+) -> int:
+    """Settle one held wager against the house: pay it, score it, rake it.
+
+    The credit goes through :meth:`Database.pay_winnings`, so a wager whose
+    account was reset after it was staked pays nothing and the house keeps the
+    stake: the fresh account did not stake it.
+
+    Args:
+        db: Open database.
+        user_id: Whoever staked it.
+        stake: Everything staked.
+        amount: Dollars the wager returns, zero for a loss.
+        reset_marker: What :meth:`Database.stake` returned for it.
+        wager_id: What :meth:`Database.hold_wager` returned for it.
+        timezone: IANA timezone, for the badges earned by the hour or the day.
+        rake: See :func:`split_house_take`, as for the two below.
+        creator_tax_rate: See :func:`split_house_take`.
+        creator_tax_user_id: See :func:`split_house_take`.
+        feats: Career counters this result earns, such as ``naturals=1``.
+
+    Returns:
+        Dollars actually credited: ``amount``, or zero if it was forfeited.
+    """
+    if amount:
+        if not await db.pay_winnings(user_id, amount, reset_marker, wager_id):
+            amount = 0
+            feats = {}
+    elif wager_id is not None:
+        await db.release_wager(wager_id)
+    when = datetime.datetime.now(ZoneInfo(timezone))
+    await db.record_house_play(
+        user_id, stake, amount, **achievements.bet_feats(stake, when), **feats
+    )
+    await split_house_take(
+        db,
+        stake - amount,
+        rake=rake,
+        creator_tax_rate=creator_tax_rate,
+        creator_tax_user_id=creator_tax_user_id,
+    )
+    return amount
+
+
 async def announce_achievements(
     db: Database, user: discord.abc.User, channel: discord.abc.Messageable
 ) -> None:
@@ -85,6 +143,7 @@ class _PlayerView(discord.ui.View):
     player: discord.abc.User
     db: Database
     message: discord.Message | None
+    timezone: str
     rake: float
     creator_tax_rate: float
     creator_tax_user_id: int | None
@@ -98,33 +157,28 @@ class _PlayerView(discord.ui.View):
     #: What to call the game when someone else presses, as in "not your hand".
     _owned: str = "round"
 
-    async def _pay_out(self, stake: int, amount: int) -> None:
+    async def _pay_out(self, stake: int, amount: int, **feats: int) -> None:
         """Credit ``amount`` back on a decided round and rake the house's take.
-
-        The credit goes through :meth:`Database.pay_winnings`, so a round whose
-        account was reset after it was staked pays nothing and the house keeps
-        the stake: the fresh account did not stake it.
 
         Args:
             stake: Everything staked on the round.
             amount: Dollars the round returns, zero for a loss.
+            feats: See :func:`settle_house_wager`.
         """
-        if amount:
-            if not await self.db.pay_winnings(
-                self.player.id, amount, self.reset_marker, self.wager_id
-            ):
-                self.voided = True
-                amount = 0
-        elif self.wager_id is not None:
-            await self.db.release_wager(self.wager_id)
-        await self.db.record_house_play(self.player.id, stake, amount)
-        await split_house_take(
+        paid = await settle_house_wager(
             self.db,
-            stake - amount,
+            self.player.id,
+            stake,
+            amount,
+            reset_marker=self.reset_marker,
+            wager_id=self.wager_id,
+            timezone=self.timezone,
             rake=self.rake,
             creator_tax_rate=self.creator_tax_rate,
             creator_tax_user_id=self.creator_tax_user_id,
+            **feats,
         )
+        self.voided = paid != amount
         # A round decided on the deal has no message yet; the member's next
         # command announces what it earned instead. In the background, because
         # this runs before the deciding press is answered, and a channel send
@@ -253,7 +307,8 @@ class BlackjackView(_PlayerView):
 
         assert self.game.outcome is not None  # noqa: S101 - guarded by `finished`
         amount = blackjack.payout(self.game.stake, self.game.outcome)
-        await self._pay_out(self.game.stake, amount)
+        natural = self.game.outcome is blackjack.Outcome.PLAYER_BLACKJACK
+        await self._pay_out(self.game.stake, amount, naturals=int(natural))
         self.stop()
 
     async def apply_hit(self) -> None:
@@ -479,7 +534,8 @@ class CrashView(_PlayerView):
         self._settled = True
 
         amount = crash.payout(self.game.stake, multiplier)
-        await self._pay_out(self.game.stake, amount)
+        grounded = self.game.crash_point <= 1.0
+        await self._pay_out(self.game.stake, amount, false_start=int(grounded))
         self.stop()
 
     async def apply_cashout(self) -> str | None:
@@ -712,7 +768,9 @@ class MinesView(_PlayerView):
         self._settled = True
 
         amount = mines.payout(self.game.stake, multiplier)
-        await self._pay_out(self.game.stake, amount)
+        # A busted board counts only its safe tiles as revealed.
+        first_tile = not amount and not self.game.revealed
+        await self._pay_out(self.game.stake, amount, butterfingers=int(first_tile))
         self.stop()
 
     async def apply_reveal(self, tile: int) -> str | None:

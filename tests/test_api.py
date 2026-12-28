@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiohttp import test_utils, web
 
-from flyconomy import blackjack, crash, economy, events, mines, tournament
+from flyconomy import achievements, blackjack, crash, economy, events, mines, tournament
 from flyconomy.cogs.admin import steer_market
 from flyconomy.cogs.api import SESSION_COOKIE, Api, is_local_host, top_share
 from flyconomy.cogs.events import Events
@@ -592,6 +592,17 @@ class TestMemberView:
         badges = {a["name"]: a for a in me["achievements"]}
         assert badges["Big Win"]["earned_at"] is not None
         assert badges["Regular"] == badges["Regular"] | {"earned_at": None, "progress": 1}
+
+    async def test_a_secret_badge_is_not_named_until_it_is_earned(self, member, db):
+        await db.ensure_account(MEMBER)
+        text = await (await member.get("/api/profile")).text()
+        secrets = [a for a in achievements.ALL if a.secret]
+        assert text.count("Secret badge") == len(secrets)
+        assert not [a.name for a in secrets if a.name in text or a.description in text]
+
+        await db.record_house_play(MEMBER, 1_337, 0, leet=1)
+        await db.claim_achievements(MEMBER, time.time())
+        assert "Elite" in await (await member.get("/api/profile")).text()
 
     async def test_the_overview_no_longer_carries_a_profile(self, member):
         assert "me" not in await (await member.get("/api/overview")).json()

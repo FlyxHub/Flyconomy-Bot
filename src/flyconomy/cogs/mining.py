@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
-from zoneinfo import ZoneInfo
-
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -21,27 +18,38 @@ class Mining(BaseCog, name="Flyxcoin"):
     @commands.cooldown(1, economy.MINE_COOLDOWN_SECONDS, commands.BucketType.user)
     async def mine(self, ctx: commands.Context[FlyconomyBot]) -> None:
         """Use your Flyxcoin miner to mine Flyxcoin."""
-        account = await self.db.get_account(ctx.author.id)
-        if account.miner == 0:
+        event = self.event
+        mined = await self.dig(ctx.author.id)
+        if mined is None:
             await ctx.send("You need to buy a Flyxcoin miner to mine! Try `/upgrade`.")
             ctx.command.reset_cooldown(ctx)  # type: ignore[union-attr]
             return
-
-        if ctx.author.id in self.settings.always_mine_user_ids:
-            mined = 1
-        else:
-            mined = economy.roll_mine(account.miner, self.rng)
-
         if not mined:
             await ctx.send("You mined nothing.")
             return
-
-        event = self.event
-        mined = events.mine_yield(mined, event)
-        await self.db.add_crypto(ctx.author.id, mined)
         suffix = "" if mined == 1 else "s"
         boosted = f" {event.emoji} {event.name}!" if event is events.GOLD_RUSH else ""
         await ctx.send(f"You mined {mined} Flyxcoin{suffix}!{boosted}")
+
+    async def dig(self, user_id: int) -> int | None:
+        """Run a member's miner once: ``mine`` for the command and the website alike.
+
+        The caller has already claimed the cooldown.
+
+        Returns:
+            Coins mined and credited, or ``None`` if they own no miner.
+        """
+        account = await self.db.get_account(user_id)
+        if account.miner == 0:
+            return None
+        if user_id in self.settings.always_mine_user_ids:
+            mined = 1
+        else:
+            mined = economy.roll_mine(account.miner, self.rng)
+        if mined:
+            mined = events.mine_yield(mined, self.event)
+            await self.db.add_crypto(user_id, mined)
+        return mined
 
     @commands.hybrid_command(name="upgrade")  # type: ignore[arg-type]
     async def upgrade(self, ctx: commands.Context[FlyconomyBot]) -> None:
@@ -83,15 +91,6 @@ class Mining(BaseCog, name="Flyxcoin"):
             )
         )
 
-    def _today(self) -> str:
-        """Return the calendar day purchases count against, in the bot's timezone.
-
-        The buying cap resets at local midnight rather than on a rolling window,
-        so the day a purchase lands on is the bot's day -- the same key the
-        daily interest claims.
-        """
-        return datetime.datetime.now(ZoneInfo(self.timezone)).date().isoformat()
-
     @flx.command(name="buy")  # type: ignore[arg-type]
     @app_commands.describe(amount="Coins to buy. Defaults to as many as you can afford.")
     async def flx_buy(
@@ -101,7 +100,9 @@ class Mining(BaseCog, name="Flyxcoin"):
     ) -> None:
         """Buy Flyxcoin with money from your bank account, at the live price."""
         account = await self.db.get_account(ctx.author.id)
-        day = self._today()
+        # The buying cap resets at the bot's midnight, the same key the daily
+        # interest claims, rather than on a rolling window.
+        day = self.today().isoformat()
         cap = self.settings.max_flx_buy
         remaining = economy.flx_buy_allowance(
             await self.db.coins_bought_today(day, ctx.author.id), cap

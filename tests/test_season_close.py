@@ -34,6 +34,7 @@ KEPT_TABLES = {
     "jackpot",
     "seasons",
     "season_standings",
+    "titles",  # Worn from badges and trophies, which are kept.
 }
 
 SEASON = 2026

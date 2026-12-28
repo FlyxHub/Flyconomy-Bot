@@ -9,11 +9,14 @@ they fire two commands at once.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import time
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
+from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
@@ -22,12 +25,13 @@ from discord.ext import commands
 # The mines module is aliased because the command's own argument is called
 # `mines` -- that is the word the game uses for the count, and the member sees
 # the parameter name in the slash command, so the argument keeps it.
-from flyconomy import blackjack, crash, economy, embeds, tictactoe
+from flyconomy import achievements, blackjack, crash, derby, economy, embeds, tictactoe
 from flyconomy import mines as mines_rules
 from flyconomy.bot import FlyconomyBot
 from flyconomy.cogs.base import BaseCog
 from flyconomy.economy import Card, SlotSymbol
 from flyconomy.errors import BetTooLargeError, FlyconomyError
+from flyconomy.rounds import DerbyView, HeistView, RoundView
 from flyconomy.views import (
     BlackjackView,
     CrashView,
@@ -79,6 +83,11 @@ class Gambling(BaseCog, name="Casino"):
         # drawing from the same pot.
         self._live_jackpot: JackpotView | None = None
         self._jackpot_lock = asyncio.Lock()
+        # Likewise one race and one heist at a time, so a quiet server gathers
+        # round one of each rather than spreading out over several.
+        self.live_derby: DerbyView | None = None
+        self.live_heist: HeistView | None = None
+        self._round_lock = asyncio.Lock()
         # Every mines board in play, for the owner's dashboard. Weak, so a
         # settled board drops out on its own once discord.py lets it go.
         self.live_mines: weakref.WeakSet[MinesView] = weakref.WeakSet()
@@ -112,6 +121,10 @@ class Gambling(BaseCog, name="Casino"):
         if self._live_jackpot is not None:
             self._live_jackpot.cancel()
             self._live_jackpot = None
+        for live in (self.live_derby, self.live_heist):
+            if live is not None:
+                live.cancel()
+        self.live_derby = self.live_heist = None
 
     def _check_limit(self, bet: int) -> None:
         """Refuse a wager above the table limit.
@@ -167,6 +180,7 @@ class Gambling(BaseCog, name="Casino"):
         bet: int,
         multiplier: int,
         reset_marker: float | None,
+        **feats: int,
     ) -> None:
         """Credit a win if there is one, and rake the house's take into the pot.
 
@@ -179,6 +193,7 @@ class Gambling(BaseCog, name="Casino"):
             bet: The stake, already debited.
             multiplier: Stake multiplier to return. Zero for a loss.
             reset_marker: What :meth:`_stake` returned for this wager.
+            feats: Career counters this result earns, such as ``zero_hero=1``.
 
         Raises:
             FlyconomyError: If the member reset their account while the bet
@@ -186,7 +201,10 @@ class Gambling(BaseCog, name="Casino"):
                 the fresh account. Raised after the rake, which keeps it all.
         """
         paid = bet * multiplier
-        await self.db.record_house_play(user_id, bet, paid)
+        when = datetime.datetime.now(ZoneInfo(self.timezone))
+        await self.db.record_house_play(
+            user_id, bet, paid, **achievements.bet_feats(bet, when), **feats
+        )
         if paid and not await self.db.pay_winnings(user_id, paid, reset_marker):
             await self.rake(bet)
             raise FlyconomyError(embeds.VOIDED_LINE)
@@ -616,6 +634,151 @@ class Gambling(BaseCog, name="Casino"):
         self._live_jackpot = view
         return view
 
+    # ------------------------------------------------- the track and the vault --
+
+    @commands.hybrid_command(name="derby", aliases=["race"])  # type: ignore[arg-type]
+    @app_commands.describe(
+        bet="Dollars to stake.",
+        runner="Which runner to back, 1 to 6. Leave it out to call a race and see the card.",
+    )
+    async def derby_command(
+        self,
+        ctx: commands.Context[FlyconomyBot],
+        bet: commands.Range[int, 1],
+        runner: commands.Range[int, 1, len(derby.CHANCES)] | None = None,
+    ) -> None:
+        """Call a race everyone can bet on, or back a runner in the one that is open."""
+        live, opened = await self.open_derby(bet, ctx)
+        if opened:
+            # Nobody has seen the card yet, so a runner named now is a guess.
+            return
+        if runner is None:
+            await ctx.send(f"A race is open. Pick a runner with `/derby {bet} 1` to `6`.")
+            return
+        await self.back_runner(ctx.author, runner - 1, bet)
+        name = live.race.runners[runner - 1].name
+        await ctx.send(f"You put {embeds.money(bet)} on **{name}**.")
+
+    async def open_derby(
+        self, bet: int, channel: discord.abc.Messageable | None
+    ) -> tuple[DerbyView, bool]:
+        """Return the race taking bets, calling one in ``channel`` if none is.
+
+        Calling a race stakes nothing. Shared by ``$derby`` and the website,
+        which passes the announcement channel, or ``None`` if there is none.
+
+        Args:
+            bet: What the posted card's buttons stake.
+            channel: Where a new race goes up.
+
+        Returns:
+            The race, and whether this call opened it.
+
+        Raises:
+            BetTooLargeError: If ``bet`` exceeds the table limit.
+            FlyconomyError: If a race is already running.
+        """
+        self._check_limit(bet)
+        async with self._round_lock:
+            live = self.live_derby
+            if live is not None:
+                await live.advance()
+                if live.is_open():
+                    return live, False
+                if not live.is_finished():
+                    raise FlyconomyError("A race is running. Call the next one when it finishes.")
+            self.live_derby = DerbyView(stake=bet, **self._round_settings())
+            await self._start_round(self.live_derby, channel)
+            return self.live_derby, True
+
+    async def back_runner(self, player: discord.abc.User, lane: int, bet: int) -> DerbyView:
+        """Bet on a runner in the race that is open.
+
+        Raises:
+            BetTooLargeError: If ``bet`` exceeds the table limit.
+            FlyconomyError: If there is no race taking bets, or the bet was refused.
+        """
+        self._check_limit(bet)
+        live = self.live_derby
+        if live is None:
+            raise FlyconomyError("No race is open. Call one first.")
+        problem = await live.apply_bet(player, lane, bet)
+        if problem is not None:
+            raise FlyconomyError(problem)
+        await live.redraw()
+        return live
+
+    @commands.hybrid_command(name="heist")  # type: ignore[arg-type]
+    @app_commands.describe(bet="Dollars to stake on yourself.")
+    async def heist_command(
+        self, ctx: commands.Context[FlyconomyBot], bet: commands.Range[int, 1]
+    ) -> None:
+        """Gather a crew and rob the vault. Walk out any time after the first room."""
+        _, opened = await self.join_heist(ctx.author, bet, ctx)
+        if not opened:
+            await ctx.send(f"You joined the crew with {embeds.money(bet)}.")
+
+    async def join_heist(
+        self, player: discord.abc.User, bet: int, channel: discord.abc.Messageable | None
+    ) -> tuple[HeistView, bool]:
+        """Join the crew that is gathering, or start one in ``channel``.
+
+        Shared by ``$heist`` and the website, as :meth:`open_derby` is.
+
+        Returns:
+            The heist, and whether this member started it.
+
+        Raises:
+            BetTooLargeError: If ``bet`` exceeds the table limit.
+            FlyconomyError: If a heist is under way, or the join was refused.
+        """
+        self._check_limit(bet)
+        async with self._round_lock:
+            live = self.live_heist
+            if live is not None:
+                await live.advance()
+                if not live.is_open() and not live.is_finished():
+                    raise FlyconomyError("A crew is already inside. Wait for them to come out.")
+            opened = live is None or live.is_finished()
+            if live is None or opened:
+                live = HeistView(stake=bet, **self._round_settings())
+            # Seated before it is posted, so a refused stake puts nothing up.
+            problem = await live.apply_join(player, bet)
+            if problem is not None:
+                raise FlyconomyError(problem)
+            if opened:
+                self.live_heist = live
+                await self._start_round(live, channel)
+            else:
+                await live.redraw()
+            return live, opened
+
+    def _round_settings(self) -> dict[str, Any]:
+        """What every shared round is built with."""
+        return {
+            "db": self.db,
+            "rng": self.rng,
+            "timezone": self.timezone,
+            "rake": self.settings.lottery_rake,
+            "creator_tax_rate": self.settings.creator_tax_rate,
+            "creator_tax_user_id": self.settings.creator_tax_user_id,
+            "limiter": self.limiter,
+        }
+
+    async def _start_round(self, live: RoundView, channel: discord.abc.Messageable | None) -> None:
+        """Post a new round and start its clock.
+
+        The clock starts even if the post fails: the round is just as real on
+        the website, and running it out is what gives back or settles a stake
+        already taken.
+        """
+        try:
+            if channel is not None:
+                live.message = await channel.send(embed=live.embed(), view=live)
+        except discord.HTTPException:
+            log.warning("Could not post a new round", exc_info=True)
+        live.start_ticking()
+
     def _match_builder(
         self, view_class: Callable[..., MatchView], new_game: Callable[[], object], bet: int
     ) -> Callable[[int, tuple[discord.abc.User, discord.abc.User]], MatchView]:
@@ -782,7 +945,10 @@ class Gambling(BaseCog, name="Casino"):
         marker = await self._stake(user_id, amount)
         pocket = self.rng.choice(economy.ROULETTE_WHEEL)
         multiplier = economy.roulette_payout_multiplier(wager, pocket)
-        await self._settle(user_id, amount, multiplier, marker)
+        green = str(pocket) in {"0", "00"}
+        await self._settle(
+            user_id, amount, multiplier, marker, zero_hero=int(green and multiplier > 0)
+        )
         return Bet(amount, multiplier, pocket)
 
 

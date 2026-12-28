@@ -178,7 +178,67 @@ class Economy(BaseCog, name="Economy"):
                 return
             account = found
         earned = await self.db.earned_achievements(target.id)
-        await ctx.send(embed=embeds.balance_embed(target, account, self.timezone, list(earned)))
+        title = await self.db.title(target.id)
+        await ctx.send(
+            embed=embeds.balance_embed(target, account, self.timezone, list(earned), title)
+        )
+
+    @commands.hybrid_command(name="title")  # type: ignore[arg-type]
+    @app_commands.describe(badge="Which badge or trophy to wear. Leave it out to take yours off.")
+    async def title(self, ctx: commands.Context[FlyconomyBot], *, badge: str | None = None) -> None:
+        """Wear one of your badges or season trophies as a title."""
+        if badge is None:
+            await self.db.set_title(ctx.author.id, None)
+            await ctx.send("You are not wearing a title now.")
+            return
+        choices = await self.db.title_choices(ctx.author.id)
+        wanted = badge.strip().casefold()
+        # A picked suggestion sends the key; someone typing sends the name.
+        key = next(
+            (k for k, text in choices.items() if wanted in (k, text.split(" ", 1)[1].casefold())),
+            None,
+        )
+        if key is None:
+            await ctx.send("You have not earned that one. Your badges are on the website.")
+            return
+        await self.db.set_title(ctx.author.id, key)
+        await ctx.send(f"You are now wearing **{choices[key]}**.")
+
+    @title.autocomplete("badge")
+    async def _suggest_titles(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        """Suggest the member's own badges, up to Discord's limit of 25."""
+        choices = await self.db.title_choices(interaction.user.id)
+        return [
+            app_commands.Choice(name=text, value=key)
+            for key, text in choices.items()
+            if current.casefold() in text.casefold()
+        ][:25]
+
+    @commands.hybrid_command(name="halloffame", aliases=["hof"])  # type: ignore[arg-type]
+    @app_commands.describe(season="Which year. Defaults to the last season to finish.")
+    async def halloffame(
+        self, ctx: commands.Context[FlyconomyBot], season: int | None = None
+    ) -> None:
+        """Show how a finished season ended."""
+        closed = await self.db.closed_seasons()
+        if not closed:
+            await ctx.send("No season has finished yet.")
+            return
+        year = closed[0] if season is None else season
+        if year not in closed:
+            years = ", ".join(str(y) for y in closed)
+            await ctx.send(f"There is no season {year} on record. Try: {years}.")
+            return
+        await ctx.send(
+            embed=embeds.leaderboard_embed(
+                title=f"Season {year}",
+                description="Final net worth",
+                entries=await self.db.season_standings(year),
+                timezone=self.timezone,
+            )
+        )
 
     @commands.hybrid_command(name="deposit", aliases=["dep"])  # type: ignore[arg-type]
     @app_commands.describe(amount="Dollars to deposit. Defaults to your whole wallet.")
@@ -250,14 +310,25 @@ class Economy(BaseCog, name="Economy"):
     async def beg(self, ctx: commands.Context[FlyconomyBot]) -> None:
         """Beg the economy gods for a small amount of money."""
         event = self.event
-        amount = events.roll_beg(self.rng, event)
+        amount = await self.ask(ctx.author.id)
         if not amount:
             await ctx.send("You got nothing.")
             return
-
-        await self.db.add_wallet(ctx.author.id, amount)
         boosted = f" {event.emoji} {event.name}!" if event is events.CHARITY_DRIVE else ""
         await ctx.send(f"You got {embeds.money(amount)}{boosted}")
+
+    async def ask(self, user_id: int) -> int:
+        """Beg once: ``beg`` for the command and the website alike.
+
+        The caller has already claimed the cooldown.
+
+        Returns:
+            Dollars credited to the wallet, zero for nothing.
+        """
+        amount = events.roll_beg(self.rng, self.event)
+        if amount:
+            await self.db.add_wallet(user_id, amount)
+        return amount
 
     # Cooldowns after parsing, so a mistyped member costs nothing.
     @commands.hybrid_command(name="rob", cooldown_after_parsing=True)  # type: ignore[arg-type]

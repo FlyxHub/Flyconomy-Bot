@@ -7,10 +7,11 @@ import time
 import pytest
 
 from flyconomy import achievements, economy, embeds
+from flyconomy.config import Settings
 from flyconomy.database import Database
 from flyconomy.views import announce_achievements
 from tests.conftest import ALICE, BOB
-from tests.test_cog_behavior import FakeChannel, FakeUser
+from tests.test_cog_behavior import FakeBot, FakeChannel, FakeContext, FakeUser, make_economy
 
 
 class TestCatalogue:
@@ -128,3 +129,56 @@ class TestShown:
 
         assert len(channel.sent) == 1
         assert "First Bet" in channel.sent[0]
+
+
+class TestTitles:
+    async def test_a_title_must_be_earned_and_can_come_off(self, db: Database):
+        await db.get_account(ALICE)
+        assert not await db.set_title(ALICE, "first_bet")
+        await db.record_house_play(ALICE, 100, 0)
+        await db.claim_achievements(ALICE, time.time())
+
+        assert await db.set_title(ALICE, "first_bet")
+        assert await db.title(ALICE) == "🎲 First Bet"
+        assert await db.set_title(ALICE, None)
+        assert await db.title(ALICE) is None
+
+    async def test_a_season_trophy_can_be_worn_after_the_wipe(self, db: Database):
+        await db.add_bank(ALICE, 5_000)
+        await db.get_account(BOB)
+        await db.close_season(2026, time.time())
+
+        [trophy] = await db.trophies(ALICE)
+        assert (trophy.season, trophy.place, trophy.accounts) == (2026, 1, 2)
+        assert await db.closed_seasons() == [2026]
+        assert await db.set_title(ALICE, trophy.key)
+        assert "2026" in (await db.title(ALICE) or "")
+        keys = {a.key for a in await db.claim_achievements(ALICE, time.time())}
+        await db.get_account(ALICE)
+        keys |= {a.key for a in await db.claim_achievements(ALICE, time.time())}
+        assert {"podium", "season_champion"} <= keys
+
+    async def test_rarity_counts_members_who_hold_anything(self, db: Database):
+        for user in (ALICE, BOB):
+            await db.get_account(user)
+            await db.record_house_play(user, 100, 0)
+        await db.record_house_play(ALICE, 100, 1_000)
+        for user in (ALICE, BOB):
+            await db.claim_achievements(user, time.time())
+
+        held, members = await db.achievement_holders()
+        assert (held["first_bet"], held["big_win"], members) == (2, 1, 2)
+
+    async def test_the_title_command_takes_a_name(self, db: Database):
+        await db.get_account(ALICE)
+        await db.record_house_play(ALICE, 100, 0)
+        await db.claim_achievements(ALICE, time.time())
+        cog = make_economy(FakeBot(db, Settings(discord_token="placeholder")))
+        ctx = FakeContext(author=FakeUser(ALICE))
+
+        await cog.title.callback(cog, ctx, badge="first bet")
+        assert await db.title(ALICE) == "🎲 First Bet"
+        await cog.title.callback(cog, ctx, badge="whale")
+        assert "not earned" in ctx.last
+        await cog.halloffame.callback(cog, ctx)
+        assert "No season" in ctx.last

@@ -17,8 +17,10 @@ from flyconomy import (
     achievements,
     blackjack,
     crash,
+    derby,
     economy,
     events,
+    heist,
     jackpot,
     mines,
     tictactoe,
@@ -67,6 +69,7 @@ def balance_embed(
     account: Account,
     timezone: str,
     earned: Sequence[str] = (),
+    title: str | None = None,
 ) -> discord.Embed:
     """Build the embed for the ``balance`` command.
 
@@ -75,12 +78,14 @@ def balance_embed(
         account: Their current balances.
         timezone: IANA timezone for the embed timestamp.
         earned: Keys of the achievements they hold, shown as their emoji.
+        title: The title they are wearing, if any.
 
     Returns:
         A populated embed.
     """
     embed = discord.Embed(
         title=f"{user.display_name}'s Balance",
+        description=f"**{title}**" if title else None,
         color=BRAND_COLOR,
         timestamp=now(timezone),
     )
@@ -798,6 +803,159 @@ def jackpot_embed(
                 f"Join antes {money(ante)}. A bigger ante is a bigger share of the "
                 f"pot and better odds with it."
             )
+        )
+    return embed
+
+
+def derby_card(race: derby.Race) -> str:
+    """List the field with its odds, one runner a line."""
+    return "\n".join(
+        f"`{lane}` **{runner.name}** pays {runner.odds:.2f}x"
+        for lane, runner in enumerate(race.runners, start=1)
+    )
+
+
+def derby_track(race: derby.Race, elapsed: float) -> str:
+    """Draw the running of a race. The horse emoji faces left, so the line is on the left."""
+    lines = []
+    for lane, runner in enumerate(race.runners):
+        ahead = round((1 - race.position(lane, elapsed)) * _TRACK_LENGTH)
+        track = "·" * ahead + "🐎" + "·" * (_TRACK_LENGTH - ahead)
+        lines.append(f"🏁`{track}` {lane + 1}. {runner.name}")
+    return "\n".join(lines)
+
+
+#: How many characters long a lane is drawn in Discord.
+_TRACK_LENGTH: Final = 18
+
+
+def derby_embed(
+    race: derby.Race,
+    bets: Sequence[tuple[discord.abc.User, int, int, int | None]],
+    timezone: str,
+    *,
+    stake: int,
+    seconds_left: float,
+    elapsed: float,
+    finished: bool,
+) -> discord.Embed:
+    """Build the embed for a Derby race: the card, the running, or the result.
+
+    Args:
+        race: The race.
+        bets: ``(member, lane, stake, paid)`` for each bet.
+        timezone: IANA timezone for the embed timestamp.
+        stake: What the message's buttons bet.
+        seconds_left: Seconds until betting closes.
+        elapsed: Seconds since the gates opened.
+        finished: Whether the race is over and paid.
+    """
+    embed = discord.Embed(title="Flyx Derby", color=BRAND_COLOR, timestamp=now(timezone))
+    if race.winner is None:
+        embed.description = derby_card(race)
+        if finished:
+            embed.add_field(name="Result", value="Nobody placed a bet, so the race was called off.")
+        else:
+            embed.add_field(name="Gates open in", value=f"{max(0, round(seconds_left))}s")
+            embed.set_footer(
+                text=f"Press a runner to put {money(stake)} on it, or use /derby to bet another "
+                "amount. One bet each."
+            )
+    else:
+        embed.description = derby_track(race, elapsed)
+    lines = []
+    for player, lane, amount, paid in bets:
+        line = f"{player.mention}: {money(amount)} on {race.runners[lane].name}"
+        if paid is not None:
+            line += f", won **{money(paid)}**" if paid else ", lost"
+        lines.append(line)
+    if lines:
+        embed.add_field(name="Bets", value=_clip(lines), inline=False)
+    if finished and race.winner is not None:
+        runner = race.runners[race.winner]
+        embed.add_field(
+            name="Result", value=f"**{runner.name}** wins at {runner.odds:.2f}x.", inline=False
+        )
+    return embed
+
+
+def _clip(lines: Sequence[str], limit: int = 15) -> str:
+    """Join lines, keeping a crowd inside Discord's 1,024 characters a field."""
+    shown = "\n".join(lines[:limit])
+    return shown if len(lines) <= limit else f"{shown}\nand {len(lines) - limit} more"
+
+
+def heist_rooms(game: heist.Game) -> str:
+    """Draw how far a crew has got, one room a line."""
+    lines = []
+    for number, room in enumerate(heist.ROOMS):
+        if number < len(game.path):
+            lines.append(f"✅ {room} ({game.path[number]})")
+        elif number == len(game.path) and game.tripped is not None:
+            lines.append(f"🚨 {room} ({game.tripped})")
+        else:
+            lines.append(f"🔒 {room}")
+    return "\n".join(lines)
+
+
+def heist_embed(
+    game: heist.Game,
+    crew: Sequence[tuple[discord.abc.User, int, int | None]],
+    timezone: str,
+    *,
+    stake: int,
+    seconds_left: float,
+    lobby: bool,
+) -> discord.Embed:
+    """Build the embed for a heist: gathering, inside, or over.
+
+    Args:
+        game: The heist.
+        crew: ``(member, stake, paid)`` for everyone who joined.
+        timezone: IANA timezone for the embed timestamp.
+        stake: What the message's Join button costs.
+        seconds_left: Seconds until the crew goes in, or must have picked.
+        lobby: Whether the crew is still gathering.
+    """
+    colour = ERROR_COLOR if game.tripped is not None else BRAND_COLOR
+    embed = discord.Embed(title="The Heist", color=colour, timestamp=now(timezone))
+    embed.description = heist_rooms(game)
+    lines = []
+    for player, amount, paid in crew:
+        line = f"{player.mention}: {money(amount)}"
+        if paid is not None:
+            line += f", walked out with **{money(paid)}**" if paid else ", caught"
+        elif player.id in game.votes:
+            line += ", ready"
+        lines.append(line)
+    embed.add_field(name=f"Crew ({len(crew)}/{heist.MAX_CREW})", value=_clip(lines) or "Nobody yet")
+    if game.tripped is not None:
+        embed.add_field(
+            name="Result",
+            value="The alarm went off. Everyone still inside lost their stake.",
+            inline=False,
+        )
+    elif game.cracked:
+        embed.add_field(
+            name="Result", value=f"The vault is open at **{game.multiplier:.2f}x**.", inline=False
+        )
+    elif game.finished:
+        embed.add_field(name="Result", value="Everyone walked out.", inline=False)
+    elif lobby:
+        embed.add_field(name="Goes in", value=f"in {max(0, round(seconds_left))}s")
+        embed.set_footer(text=f"Join stakes {money(stake)}. Use /heist to stake another amount.")
+    else:
+        room = heist.ROOMS[len(game.path)]
+        if game.path:
+            embed.add_field(name="Walk out now for", value=f"{game.multiplier:.2f}x")
+        embed.add_field(name=f"Next: {room}", value=f"{max(0, round(seconds_left))}s to pick")
+        routes = ", ".join(
+            f"{route} works {chance}% and pays {100 / chance:.2f}x more"
+            for route, chance in heist.ROUTES.items()
+        )
+        embed.set_footer(
+            text=f"{routes[0].upper()}{routes[1:]}. The crew takes the most votes. "
+            + ("Not picking walks you out." if game.path else "Nobody can leave before room one.")
         )
     return embed
 

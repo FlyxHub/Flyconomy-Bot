@@ -32,7 +32,7 @@ from flyconomy.errors import DailyBuyLimitError, InsufficientFundsError
 log = logging.getLogger(__name__)
 
 #: Schema version this build expects. Bump it and add a migration below.
-SCHEMA_VERSION: Final = 17
+SCHEMA_VERSION: Final = 18
 
 #: Balance columns that may be adjusted. Values are interpolated into SQL, so
 #: every caller is checked against this set first.
@@ -983,7 +983,9 @@ class Database:
             )
             return True
 
-    async def record_house_play(self, user_id: int, staked: int, returned: int) -> None:
+    async def record_house_play(
+        self, user_id: int, staked: int, returned: int, **feats: int
+    ) -> None:
         """Count one settled house wager towards the member's tournament score and career.
 
         The tournament score lands on the newest week they entered, which is
@@ -995,6 +997,8 @@ class Database:
             user_id: The member's Discord snowflake.
             staked: Everything staked on the wager.
             returned: Everything the wager paid back, zero on a loss.
+            feats: Career counters the game reports for itself, such as
+                ``derby_wins=1``. Zeroes are skipped.
         """
         async with self._transaction() as db:
             await db.execute(
@@ -1003,7 +1007,7 @@ class Database:
                 "(SELECT MAX(week) FROM tournament_entries WHERE user = ?)",
                 (returned - staked, staked, user_id, user_id),
             )
-            await _add_career(db, user_id, plays=1, wagered=staked)
+            await _add_career(db, user_id, plays=1, wagered=staked, **feats)
             await _raise_career(
                 db,
                 user_id,
@@ -1036,12 +1040,110 @@ class Database:
         account = await self.find_account(user_id)
         if account is None:
             return None
-        return await self.career(user_id) | {
-            "miner": account.miner,
-            "security": account.security,
-            "crypto": account.crypto,
-            "net_worth": account.net_worth,
-        }
+        return (
+            await self.career(user_id)
+            | {
+                "miner": account.miner,
+                "security": account.security,
+                "crypto": account.crypto,
+                "net_worth": account.net_worth,
+            }
+            | await self._season_values(user_id)
+        )
+
+    async def _season_values(self, user_id: int) -> dict[str, int]:
+        """Return how many seasons a member has finished, and how well."""
+        async with self._reader.execute(
+            "SELECT COUNT(*) AS seasons, COALESCE(SUM(place <= 3), 0) AS podiums, "
+            "COALESCE(SUM(place = 1), 0) AS season_wins FROM season_standings WHERE user = ?",
+            (user_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        assert row is not None  # noqa: S101 - an aggregate always returns a row
+        return {key: int(row[key]) for key in ("seasons", "podiums", "season_wins")}
+
+    async def trophies(self, user_id: int) -> list[achievements.Trophy]:
+        """Return where a member finished every closed season, newest first."""
+        async with self._reader.execute(
+            "SELECT season, place, net_worth, "
+            "(SELECT COUNT(*) FROM season_standings a WHERE a.season = s.season) AS accounts "
+            "FROM season_standings s WHERE user = ? ORDER BY season DESC",
+            (user_id,),
+        ) as cursor:
+            return [
+                achievements.Trophy(
+                    int(row["season"]),
+                    int(row["place"]),
+                    int(row["accounts"]),
+                    int(row["net_worth"]),
+                )
+                for row in await cursor.fetchall()
+            ]
+
+    async def achievement_holders(self) -> tuple[dict[str, int], int]:
+        """Return how many members hold each badge, and how many hold any at all.
+
+        Measured against members who hold something rather than against open
+        accounts: badges outlive a season and accounts do not, so on January 1
+        every badge would otherwise read as held by more than everybody.
+        """
+        async with self._reader.execute(
+            "SELECT key, COUNT(*) AS held FROM achievements GROUP BY key"
+        ) as cursor:
+            held = {row["key"]: int(row["held"]) for row in await cursor.fetchall()}
+        async with self._reader.execute(
+            "SELECT COUNT(DISTINCT user) AS members FROM achievements"
+        ) as cursor:
+            row = await cursor.fetchone()
+        return held, int(row["members"]) if row else 0
+
+    async def title_choices(self, user_id: int) -> dict[str, str]:
+        """Return every title a member may wear, as key to text, best known first."""
+        held = await self.earned_achievements(user_id)
+        trophies = {t.key: f"{t.emoji} {t.name}" for t in await self.trophies(user_id)}
+        return trophies | {a.key: f"{a.emoji} {a.name}" for a in achievements.ALL if a.key in held}
+
+    async def set_title(self, user_id: int, key: str | None) -> bool:
+        """Wear a title, or take it off with ``None``.
+
+        Returns:
+            ``False`` if the member has not earned it.
+        """
+        if key is not None and key not in await self.title_choices(user_id):
+            return False
+        async with self._transaction() as db:
+            if key is None:
+                await db.execute("DELETE FROM titles WHERE user = ?", (user_id,))
+            else:
+                await db.execute(
+                    "INSERT INTO titles (user, key) VALUES (?, ?) "
+                    "ON CONFLICT (user) DO UPDATE SET key = excluded.key",
+                    (user_id, key),
+                )
+        return True
+
+    async def title(self, user_id: int) -> str | None:
+        """Return the title a member is wearing, as text, or ``None``."""
+        return (await self.titles([user_id])).get(user_id)
+
+    async def titles(self, user_ids: Sequence[int]) -> dict[int, str]:
+        """Return the titles worn among ``user_ids``. Anyone without one is absent."""
+        marks = ",".join("?" * len(user_ids))
+        async with self._reader.execute(
+            f"SELECT user, key FROM titles WHERE user IN ({marks})",  # noqa: S608 - only marks
+            tuple(user_ids),
+        ) as cursor:
+            worn = [(int(row["user"]), str(row["key"])) for row in await cursor.fetchall()]
+        shown = {}
+        for user_id, key in worn:
+            badge = achievements.BY_KEY.get(key)
+            if badge is not None:
+                shown[user_id] = f"{badge.emoji} {badge.name}"
+                continue
+            for trophy in await self.trophies(user_id):
+                if trophy.key == key:
+                    shown[user_id] = f"{trophy.emoji} {trophy.name}"
+        return shown
 
     async def claim_achievements(self, user_id: int, now: float) -> list[achievements.Achievement]:
         """Award every achievement a member has reached and not yet been given.
@@ -2375,6 +2477,13 @@ class Database:
             )
             return archived.rowcount
 
+    async def closed_seasons(self) -> list[int]:
+        """Return every closed season's year, newest first."""
+        async with self._reader.execute(
+            "SELECT season FROM seasons WHERE closed IS NOT NULL ORDER BY season DESC"
+        ) as cursor:
+            return [int(row["season"]) for row in await cursor.fetchall()]
+
     async def season_standings(
         self, season: int, limit: int = economy.LEADERBOARD_SIZE
     ) -> list[LeaderboardEntry]:
@@ -2530,6 +2639,7 @@ class Database:
             await db.execute("DELETE FROM career WHERE user = ?", (user_id,))
             await db.execute("DELETE FROM achievements WHERE user = ?", (user_id,))
             await db.execute("DELETE FROM season_standings WHERE user = ?", (user_id,))
+            await db.execute("DELETE FROM titles WHERE user = ?", (user_id,))
             return await self._purge_on(db, user_id)
 
     async def _purge_on(self, db: aiosqlite.Connection, user_id: int) -> PurgeResult:
@@ -3019,6 +3129,17 @@ async def _migration_17_seasons(db: aiosqlite.Connection) -> None:
     )
 
 
+async def _migration_18_titles(db: aiosqlite.Connection) -> None:
+    """Add the title each member wears beside their name.
+
+    The ``bank`` table is untouched. The key names a badge or a season's
+    trophy; what it says is worked out when it is shown.
+    """
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS titles (user INTEGER PRIMARY KEY, key TEXT NOT NULL)"
+    )
+
+
 _MIGRATIONS: Final = {
     1: _migration_1_base_schema,
     2: _migration_2_unique_user,
@@ -3037,4 +3158,5 @@ _MIGRATIONS: Final = {
     15: _migration_15_tournament,
     16: _migration_16_achievements,
     17: _migration_17_seasons,
+    18: _migration_18_titles,
 }
