@@ -6,7 +6,8 @@ a violet dusk with one gold lamp, which is the light over the site's city.
 Leave the names out to render all of them, which takes about half an hour on a
 GPU. Every scene in CLIPS makes two files: ``name.webp``, a still, and
 ``name.mp4``, about a second of it moving from that still, a pause, and the same
-backwards, so the page can play it, hold it, and turn it round at any point. The cut-outs the games play
+backwards, so the page can play it, hold it, and turn it round at any point. Both are
+saved again in smaller sizes, and the page takes the one that fits. The cut-outs the games play
 with are stills only. ``--quick`` renders small, rough and every sixth frame,
 to look at a change; it writes a strip of frames and no clip. Needs ffmpeg.
 
@@ -386,6 +387,9 @@ def inside(E, x, y, reach=0.2):
     return d
 
 
+#: For a coin that is only ever seen small.
+PLAIN = {"front": (), "back": ()}
+
 #: The logo's winged F, traced from the artwork and without its piles of money.
 #: The foot of the F is hidden behind them there, and drawn in here. Each shape is
 #: a loop of runs; a run is a smooth line through its points, and runs meet at corners.
@@ -393,8 +397,8 @@ BACKING = [
     [(113, 130), (180, 250), (260, 345), (350, 425), (480, 500), (600, 545), (700, 580), (780, 640), (833, 716)],
     [(833, 716), (832, 640), (805, 575), (750, 512)],
     [(750, 512), (1480, 468), (1660, 440), (1822, 393)],
-    [(1822, 393), (1808, 520), (1755, 650), (1680, 755), (1600, 818), (1530, 847)],
-    [(1530, 847), (1600, 843)],
+    [(1822, 393), (1808, 520), (1755, 650), (1680, 755), (1610, 812), (1594, 836)],
+    [(1594, 836), (1600, 843)],
     [(1600, 843), (1562, 1050), (1500, 1185), (1400, 1278)],
     [(1400, 1278), (1068, 1292)],
     [(1068, 1292), (962, 1800)],
@@ -530,7 +534,7 @@ def flute(u):
     return 2 * np.abs(2 * (u % 1) - 1) - 1
 
 
-def engrave(x, y, size):
+def engrave(x, y, size, fine=True):
     """The mark carved into a bevelled plaque. Every stroke and feather is a V, two
     flat mirrors falling to a knife edge, as crisp as the bezel of a good watch.
     Returns the height, where the plaque is, and where it is cut."""
@@ -539,7 +543,7 @@ def engrave(x, y, size):
     cut = np.zeros(x.shape, bool)
     for shape in (LETTER, *FEATHERS):
         d = inside(outline(trace(shape, size)), x, y)
-        h -= 0.6 * np.maximum(d, 0)
+        h -= (0.6 if fine or shape is LETTER else 0.3) * np.maximum(d, 0)
         cut |= d > 0
     return h, plaque, cut
 
@@ -551,7 +555,10 @@ def star(r, at):
 
 
 def coin_face(x, y, r, a, tails, words):
-    """The height of a face, and how polished it is there."""
+    """The height of a face, and how polished it is there. A coin with no words is one
+    that is only ever seen small, so it has nothing on it that would be a pixel wide."""
+    # Broad rays, each two flat faces meeting at an edge. Anything finer than this, waves
+    # or a rope round the rim, breaks into moire when the picture is drawn small.
     h = 0.012 + 0.06 * r * TAU / 24 * flute(a * 24 / TAU) / 2
     polish = np.full(x.shape, 0.3)
     if tails:
@@ -559,20 +566,20 @@ def coin_face(x, y, r, a, tails, words):
         h = np.where(city > 0.004, 0.012 + city, h)
         polish[city > 0.004] = 0.1
     else:
-        mark, plaque, cut = engrave(x - 0.012, y + 0.02, 1.12)
+        mark, plaque, cut = engrave(x - 0.012, y + 0.02, 1.12 if words else 1.2, bool(words))
         h = np.where(plaque, 0.01 + mark, h)
         polish = np.where(plaque, np.where(cut, 0.02, 0.27), polish)
-    # A ring, the band the words stand on, and a ring round that.
-    band = (r > 0.775) & (r < 0.905)
+    # A ring, and the band the words stand on.
+    at, wide = (0.768, 0.014) if words else (0.84, 0.024)
+    band = r > at
     h, polish = np.where(band, 0.004, h), np.where(band, 0.42, polish)
-    for at, wide in ((0.768, 0.0125), (0.918, 0.016)):
-        t = np.sqrt(np.clip(1 - ((r - at) / wide) ** 2, 0, 1))
-        h, polish = np.where(t > 0, np.maximum(h, 0.004 + 0.03 * t), h), np.where(t > 0, 0.06, polish)
+    t = np.sqrt(np.clip(1 - ((r - at) / wide) ** 2, 0, 1))
+    # It starts above the rays, or they would cut its edge into a wave.
+    h = np.where(t > 0, np.where(band, 0.004 + 0.036 * t, 0.022 + 0.018 * t), h)
+    polish = np.where(t > 0, 0.1, polish)
     marks = [e for w in words for e in w]
-    for side in (0, math.pi):
-        for i, big in ((-2, 0.014), (-1, 0.02), (0, 0.032), (1, 0.02), (2, 0.014)):
-            t = side + i * 0.085 + (0.045 if side else -0.045)
-            marks.append(star(big, (0.835 * math.cos(t), 0.835 * math.sin(t))))
+    if words:
+        marks += [star(0.042, (side * 0.848, 0)) for side in (-1, 1)]
     for E in marks:
         d = inside(E, x, y, 0.06)
         h += 0.022 * np.clip(d / 0.009 + 0.5, 0, 1)
@@ -580,22 +587,25 @@ def coin_face(x, y, r, a, tails, words):
     return h, polish
 
 
-def edge(m, reeds=160):
-    """A coin's plain polished rim, and the reeds down its side."""
+def edge(m, reeds):
+    """A coin's rim, one broad polished round, and the reeds down its side if it has any."""
+    lip = [(0.905, 0.03), (0.918, 0.085), (0.945, 0.112), (0.975, 0.112), (0.997, 0.095), (1.004, 0.066)]
+    if not reeds:
+        # In one piece and a little softer: a seam or a sharp glint would be a broken line.
+        soft = mat("rim", "#f3c251", 1, 0.32)
+        return [lathe([*lip, *((r, -z) for r, z in lip[::-1])], soft, n=256, crease=80)]
     k, verts = 2 * reeds, []
     for z in (0.066, -0.066):
         for j in range(k):
-            r, a = 1 - 0.014 * (j % 2), j * TAU / k
+            r, a = 1 - 0.02 * (j % 2), j * TAU / k
             verts.append((r * math.cos(a), r * math.sin(a), z))
     side = shape("reeds", verts, [(j, k + j, k + (j + 1) % k, (j + 1) % k) for j in range(k)], m)
     side.data.shade_flat()
-    lip = [(0.936, 0.04), (0.94, 0.1), (0.948, 0.112), (0.982, 0.112), (0.996, 0.102), (1.002, 0.088),
-           (1.002, 0.068), (0.98, 0.064)]  # fmt: skip
-    return [side, lathe(lip, m, smooth=False, n=256, crease=50),
-            lathe([(r, -z) for r, z in lip][::-1], m, smooth=False, n=256, crease=50)]  # fmt: skip
+    lip.append((0.98, 0.06))
+    return [side, lathe(lip, m, n=256, crease=60), lathe([(r, -z) for r, z in lip][::-1], m, n=256, crease=60)]
 
 
-def coin_mesh(front=("FLYCONOMY", "ONE FLYXCOIN"), back=("FLYCONOMY", "ONE FLYXCOIN")):
+def coin_mesh(front=("FLYCONOMY", "ONE FLYXCOIN"), back=("FLYCONOMY", "ONE FLYXCOIN"), reeds=0):
     """A struck coin of radius 1: relief on both faces, inside a rim with a reeded side. Every
     coin in a scene is this one mesh."""
     if "coin" in bpy.data.meshes:
@@ -608,7 +618,7 @@ def coin_mesh(front=("FLYCONOMY", "ONE FLYXCOIN"), back=("FLYCONOMY", "ONE FLYXC
     verts, raised = [], []
 
     def face(tails, words, side):
-        words = [around(words[0], 0.835, 0.1), around(words[1], 0.835, 0.1, True)]
+        words = words and [around(words[0], 0.848, 0.105), around(words[1], 0.848, 0.105, True)]
         h, up = coin_face(X, Y, R, A, tails, words)
         verts.append(np.stack([X * side, Y, side * (0.045 + h)], -1).reshape(-1, 3))
         raised.append(up.ravel())
@@ -639,7 +649,7 @@ def coin_mesh(front=("FLYCONOMY", "ONE FLYXCOIN"), back=("FLYCONOMY", "ONE FLYXC
     me.materials.append(engraved())
     # Flat faces, finer than a pixel, keep every edge as sharp as it was cut.
     me.shade_flat()
-    for i, o in enumerate(edge(mirror())):
+    for i, o in enumerate(edge(mirror(), reeds)):
         o.data.name = f"coin part {i}"
         o.hide_render = True
     RIM[:] = [o for o in bpy.data.objects if o.data and o.data.name.startswith("coin part")]
@@ -1095,7 +1105,7 @@ def heist():
     wheel = [
         ring(0.7, 0.05, (0, 0, 0), chrome()),
         lathe([(0.2, -0.3), (0.2, 0.02), (0.27, 0.04), (0.27, 0.1), (0.24, 0.13), (0, 0.13)], gold(), smooth=False),
-        coin((0, 0, 0.12), s=0.29),
+        coin((0, 0, 0.12), s=0.29, **PLAIN),
     ]  # fmt: skip
     for i in range(5):
         a = i * TAU / 5 + math.pi / 2
@@ -1169,7 +1179,7 @@ def derby():
 
 
 def coinflip():
-    g = group([coin((0, 0, 0), (D(90), 0, 0), 1.12)], (0, 0, 1.24), (0, 0, D(-22)))
+    g = group([coin((0, 0, 0), (D(90), 0, 0), 1.12, **PLAIN)], (0, 0, 1.24), (0, 0, D(-22)))
     move(g, "location", lambda t: (0, 0, land(t, 0, 0.62, 0.85)))
     move(g, "rotation_euler", lambda t: (-2 * TAU * quick(t, 0, 0.72), 0, 0))
     return (0.6, -6.6, 2.0), (0.02, 0, 1.42), 48, 5
@@ -1178,13 +1188,13 @@ def coinflip():
 def flyxcoin():
     rnd = random.Random(2)
     for i in range(7):
-        c = coin((rnd.uniform(-0.05, 0.05) - 0.72, rnd.uniform(-0.04, 0.04) + 0.42, 0.11 + i * 0.196), (0, 0, i))
+        c = coin((rnd.uniform(-0.05, 0.05) - 0.72, rnd.uniform(-0.04, 0.04) + 0.42, 0.11 + i * 0.196), (0, 0, i), reeds=80)
     top = c
     move(top, "location", lambda t: (0, 0, land(t, 0.1, 0.6, 0.8)))
     move(top, "rotation_euler", lambda t: (TAU * ease(t, 0.1, 0.62), 0, 0))
     for i in range(3):
-        coin((rnd.uniform(-0.04, 0.04) + 1.42, 0.6, 0.11 + i * 0.196), (0, 0, i * 2))
-    g = group([coin((0, 0, 0), (D(82), 0, 0))], (0.6, -0.72, 1.0), (0, 0, D(-12)))
+        coin((rnd.uniform(-0.04, 0.04) + 1.42, 0.6, 0.11 + i * 0.196), (0, 0, i * 2), reeds=80)
+    g = group([coin((0, 0, 0), (D(82), 0, 0), reeds=80)], (0.6, -0.72, 1.0), (0, 0, D(-12)))
     move(g, "rotation_euler", lambda t: (0, 0, TAU * quick(t, 0, 0.8)))
     return (0.9, -6.4, 2.6), (0.22, 0, 0.92), 48, 5
 
@@ -1419,7 +1429,7 @@ def miner():
         u = min(1, max(0, (t - hit) / (1 - hit))) - 1
         return 1 + 2.6 * u**3 + 1.6 * u**2
 
-    c = group([coin((0, 0, 0), (D(90), 0, 0), 0.45)], (-1.6, 0.05, 0.45), (0, 0, D(-8)))
+    c = group([coin((0, 0, 0), (D(90), 0, 0), 0.45, **PLAIN)], (-1.6, 0.05, 0.45), (0, 0, D(-8)))
     move(c, "location", lambda t: (0, 0, 1.95 * pop(t)))
     move(c, "rotation_euler", lambda t: (0, 0, 2 * TAU * quick(t, hit - 0.05, 1)))
     move(c, "scale", lambda t: (float(t > hit),) * 3)
@@ -1621,6 +1631,18 @@ def film(name, frames, share):
     subprocess.run(ffmpeg, check=True)
 
 
+def smaller(name):
+    """The same pictures again for small boxes. A browser shrinks a big one by skipping
+    pixels, which leaves every edge in steps."""
+    run = lambda src, *how, to: subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", os.path.join(OUT, name + src), *how, os.path.join(OUT, name + to)], check=True
+    )
+    for w in (640, 320):
+        run(".webp", "-vf", f"scale={w}:-1:flags=lanczos", "-quality", "92", to=f"-{w}.webp")
+    run(".mp4", "-vf", "scale=480:-1:flags=lanczos", "-c:v", "libx264", "-preset", "veryslow", "-crf", "22", "-g", "20",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", to="-480.mp4")  # fmt: skip
+
+
 def shoot(name):
     MOVES.clear()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1708,7 +1730,7 @@ def shoot(name):
     s.view_settings.look = "AgX - Medium High Contrast"
     s.view_settings.exposure = 0.35
     s.render.resolution_x, s.render.resolution_y = (
-        (CUT // 2 + 10, CUT + 20) if name == "rocket" else (CUT, CUT) if cut else (W, H)
+        (CUT // 2 + 10, CUT + 20) if name == "rocket" else (380, 380) if name in ("heads", "tails") else (CUT, CUT) if cut else (W, H)
     )
     s.render.film_transparent = cut
     s.render.image_settings.file_format = "WEBP"
@@ -1720,6 +1742,8 @@ def shoot(name):
     bpy.ops.render.render(write_still=True)
     if seconds:
         film(name, round(seconds * FPS), share)
+        if not QUICK:
+            smaller(name)
 
 
 for name in ONLY or [*CLIPS, *CUTOUTS]:

@@ -99,6 +99,9 @@ SITE_FILES: Final = {
     "icon.svg": "image/svg+xml",
     **{f"{name}.webp": "image/webp" for name in SITE_PICTURES},
     **{f"{name}.mp4": "video/mp4" for name in SITE_CLIPS},
+    # The same again for small boxes; ``fill`` in app.js picks between them.
+    **{f"{name}-{wide}.webp": "image/webp" for name in SITE_CLIPS for wide in (320, 640)},
+    **{f"{name}-480.mp4": "video/mp4" for name in SITE_CLIPS},
 }
 
 #: Every address the page answers at. It reads the address itself, so they all

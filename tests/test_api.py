@@ -235,6 +235,14 @@ class TestApi:
             assert (await served.read())[8:12] == b"WEBP"
         assert set(games) <= set(SITE_CLIPS)
 
+    async def test_every_size_the_page_picks_from_is_served(self, client):
+        script = await (await client.get("/site/app.js")).text()
+        sizes = set(re.findall(r'"(-\d+)"', script[script.index("function fill") :][:700]))
+        assert sizes == {"-320", "-640", "-480"}
+        for name in SITE_CLIPS:
+            for file in (f"{name}-320.webp", f"{name}-640.webp", f"{name}-480.mp4"):
+                assert (await client.get(f"/site/{file}")).status == 200, file
+
     async def test_a_clip_can_be_asked_for_in_pieces(self, client):
         whole = await (await client.get("/site/heist.mp4")).read()
         assert whole[4:8] == b"ftyp"

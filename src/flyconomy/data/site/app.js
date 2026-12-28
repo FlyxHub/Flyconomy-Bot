@@ -45,6 +45,7 @@ function put(node, content) {
     node.querySelector(`.shot[data-shot="${shot.dataset.shot}"]`)?.replaceWith(shot);
     if (moving) shot.querySelector("video").play().catch(() => {});
   }
+  node.querySelectorAll(".shot").forEach(fill);
   // A list keeps its rows: one that moved slides there, and a new one drops in.
   if (was.size) for (const n of node.querySelectorAll("[data-f]")) {
     const top = was.get(n.dataset.f), by = top === undefined ? -20 : top - n.offsetTop;
@@ -200,10 +201,21 @@ const avatar = (id, name, big = "") => html`<i class="avatar ${big}" style="--c:
 // The pictures are rendered: a still and a clip for each game and section, plus
 // a few cut-outs the games play with. They are decoration: the words are beside them.
 const VERSION = new URL(document.currentScript.src).search;
-const picture = name => `/site/${name}.webp${VERSION}`;
+const picture = (name, size = "") => `/site/${name}${size}.webp${VERSION}`;
 const POINTS = matchMedia("(hover: hover)").matches;
 const MOVES = !REDUCED && !navigator.connection?.saveData;
-const shot = name => html`<figure class="shot" data-shot="${name}" aria-hidden="true"><img src="${picture(name)}" alt="" width="1200" height="750" decoding="sync">${MOVES ? html`<video src="${picture(name).replace(".webp", ".mp4")}" muted playsinline preload="none"></video>` : ""}</figure>`;
+const shot = name => html`<figure class="shot" data-shot="${name}" aria-hidden="true"><img alt="" width="1200" height="750" decoding="sync">${MOVES ? html`<video muted playsinline preload="none"></video>` : ""}</figure>`;
+// Gives a picture the smallest file that fills its box. Browsers shrink a big one
+// badly, and every edge in it comes out in steps.
+function fill(shot) {
+  const [img, video] = shot.children, need = (Math.max(shot.clientWidth, shot.clientHeight * 1.6) || 600) * devicePixelRatio;
+  const size = need <= 320 ? "-320" : need <= 640 ? "-640" : "", clip = need <= 480 ? "-480" : "", name = shot.dataset.shot;
+  if (shot._size === size + clip) return;
+  shot._size = size + clip;
+  img.src = picture(name, size);
+  if (video) video.src = picture(name, clip).replace(".webp", ".mp4");
+}
+addEventListener("resize", () => document.querySelectorAll(".shot").forEach(fill));
 const poster = (to, name, title, sub, live = false, wide = false) => html`<a class="poster ${wide ? "wide-one" : ""}" href="${to}" data-k="poster${to}">${shot(name)}<span><b>${title}</b><small class="${live ? "live" : ""}">${sub}</small></span></a>`;
 // A clip is its movement, a pause of HOLD seconds, and the movement backwards. So
 // it plays to the pause and waits there, and turning round at any point is a jump

@@ -106,7 +106,9 @@ contents, so a new one goes in `SITE_FILES` or it is a 404. The pictures are ren
 and section has a still and a clip of about a second: the movement, a pause of `HOLD`, and the
 movement backwards. Pointing at a picture (or scrolling it to the middle of a phone) plays it to
 the pause, and leaving jumps to the same frame in the other half, because a browser cannot play a
-video backwards. The cut-outs are stills. The winged F on the coin, the chips and the trophy is traced from the server's logo.
+video backwards. The cut-outs are stills. Every still and clip is saved again
+in smaller sizes and `fill` gives a box the smallest that covers it, because a browser shrinks a
+big picture into jagged edges; a coin that is only ever small has no lettering for the same reason. The winged F on the coin, the chips and the trophy is traced from the server's logo.
 `site_file` answers `Range` requests because Safari plays no video without them. Gold is
 kept for the viewer, their money, and the one thing on a page to press; green and red mean only
 money. A season ends in the billions, so no number may assume its width: `money` is exact up to a
