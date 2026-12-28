@@ -294,7 +294,7 @@ PAGES.home = {
 const tile = (name, colour, top, sub, buttons) => html`<section class="tile" style="--c: var(${colour})"><div class="top">${top}</div><div class="body"><h3>${name}</h3><p>${sub}</p><div class="row">${buttons}</div></div></section>`;
 function eventNotice() {
   const event = S.overview.event;
-  return event ? html`<p class="notice"><b>${event.emoji} ${event.name}</b> until ${when(event.ends, 24)}. ${event.blurb}</p>` : "";
+  return event ? html`<p class="notice"><b>${event.emoji} ${event.name}</b> until ${when(event.ends, 24)}. ${event.blurb.replace(/[`*]/g, "")}</p>` : "";
 }
 
 // ---------------------------------------------------------------- flyxcoin
