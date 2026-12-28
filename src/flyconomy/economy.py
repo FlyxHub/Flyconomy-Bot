@@ -8,6 +8,7 @@ touching command-handling code.
 
 from __future__ import annotations
 
+import datetime
 import math
 import random
 from collections.abc import Sequence
@@ -1042,3 +1043,14 @@ def roulette_payout_multiplier(bet: int | str, pocket: int | str) -> int:
     if bet in {"red", "black"}:
         return ROULETTE_COLOR_RETURN if roulette_color(pocket) == bet else 0
     return ROULETTE_STRAIGHT_RETURN if bet == pocket else 0
+
+
+def closing_season(today: datetime.date) -> int:
+    """Return the year of the season an owner closing one today must mean.
+
+    A season is named for its calendar year, but the close is run by hand on
+    either side of midnight on January 1. Looking a month back makes both the
+    same season, and means a second close in January is refused as a repeat
+    rather than ending the season that has just begun.
+    """
+    return (today - datetime.timedelta(days=31)).year

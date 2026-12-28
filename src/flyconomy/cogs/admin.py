@@ -7,8 +7,12 @@ advertises itself to people who can never run it.
 
 from __future__ import annotations
 
+import asyncio
+import datetime
+import logging
 import random
 import re
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
@@ -18,6 +22,8 @@ from flyconomy.bot import FlyconomyBot
 from flyconomy.cogs.base import BaseCog
 from flyconomy.cogs.events import Events
 from flyconomy.database import Database
+
+log = logging.getLogger(__name__)
 
 #: A raw snowflake or a mention of one. Deliberately looser than discord.py's
 #: own mention converters, which require a plausible 15-20 digit snowflake: the
@@ -249,6 +255,103 @@ class Admin(BaseCog, name="Admin"):
             await ctx.send(f"Nobody entered, so the pot rolls over at {embeds.money(amount)}.")
             return
         await ctx.send(f"<@{winner}> won {embeds.money(amount)}!")
+
+    @commands.command(name="closeseason")
+    async def close_season(
+        self, ctx: commands.Context[FlyconomyBot], season: int | None = None
+    ) -> None:
+        """End the season: archive the standings, wipe the economy, start fresh.
+
+        Bare, this only says what would happen. Naming the season is the
+        confirmation. The bot then runs a last lottery draw and restarts, and
+        the wipe happens as it starts up, when nothing can be in play -- see
+        :meth:`Database.close_season`.
+
+        Args:
+            ctx: Invocation context.
+            season: The year being closed, to confirm it.
+
+        Raises:
+            commands.BadArgument: If ``season`` is not the one that would close.
+        """
+        closing = economy.closing_season(datetime.datetime.now(ZoneInfo(self.timezone)).date())
+        if season is not None and season != closing:
+            raise commands.BadArgument(f"the season to close is {closing}, not {season}")
+        if await self.db.season_requested(closing):
+            await ctx.send(f"Season {closing} is already closed.")
+            return
+
+        if season is None:
+            accounts = len(await self.db.net_worths(economy.FLX_PRICE))
+            lottery = await self.db.lottery_state()
+            pot = (
+                f"draws the {embeds.money(lottery.pot)} lottery pot"
+                if lottery.entrants
+                else f"destroys the {embeds.money(lottery.pot)} lottery pot, since nobody is in it"
+            )
+            await ctx.send(
+                f"**Closing season {closing}** {pot}, hands back every open bet, tournament fee, "
+                f"and bounty, archives the final standings of {accounts:,} accounts, and then "
+                "wipes every balance, coin, miner, and security level. Achievements and career "
+                "stats stay. The bot restarts to do it, and backs up the database first.\n"
+                f"To go ahead, send `{self.settings.command_prefix}closeseason {closing}`."
+            )
+            return
+
+        cog = self.bot.get_cog("Lottery")
+        if cog is not None and (await self.db.lottery_state()).entrants:
+            await cog.run_draw()  # type: ignore[attr-defined]
+        if not await self.db.request_season_close(closing, ctx.channel.id):
+            await ctx.send(f"Season {closing} is already closed.")
+            return
+        await ctx.send(
+            f"Closing season {closing}. I am restarting to do it and will report back here. "
+            "If I am not back in a minute, start me by hand: it happens as I start."
+        )
+        # In the background, so this command finishes before its bot goes away.
+        self._restart = asyncio.create_task(self.bot.close())
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        """Report a season closed during startup, once."""
+        close, self.bot.season_close = self.bot.season_close, None
+        if close is None:
+            return
+        if close.accounts is None:
+            await self._report(
+                close.channel_id,
+                f"Could not close season {close.season}. Nothing was wiped and the season is "
+                "still running. The error is in the log.",
+            )
+            return
+        await self._report(
+            close.channel_id,
+            f"Season {close.season} is closed with {close.accounts:,} accounts archived. "
+            f"The backup is `{close.backup}`, beside the database.",
+        )
+        if self.settings.lottery_announce_channel_id is not None:
+            await self._report(
+                self.settings.lottery_announce_channel_id,
+                embed=embeds.leaderboard_embed(
+                    f"🏁 Season {close.season} final standings",
+                    "The season is over and the economy has been reset. Everyone starts again "
+                    f"with {embeds.money(economy.STARTING_BANK)}. Achievements are kept.",
+                    await self.db.season_standings(close.season),
+                    self.timezone,
+                ),
+            )
+
+    async def _report(
+        self, channel_id: int, content: str | None = None, *, embed: discord.Embed | None = None
+    ) -> None:
+        """Post to a channel, best effort: the season has closed either way."""
+        channel = await self.resolve_channel(channel_id)
+        if channel is None:
+            return
+        try:
+            await channel.send(content, embed=embed)  # type: ignore[arg-type]
+        except discord.HTTPException:
+            log.warning("Could not post the season close to channel %d", channel_id)
 
     @commands.command(name="pot")
     async def pot(

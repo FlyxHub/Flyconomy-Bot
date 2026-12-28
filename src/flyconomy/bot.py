@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Final
 
 import discord
@@ -42,6 +44,23 @@ EXTENSIONS: Final[tuple[str, ...]] = (
 #: enough to matter for Discord's 3-second interaction deadline, rare enough
 #: in normal operation that it shouldn't fire on a healthy bot.
 _SLOW_COMMAND_SECONDS: Final = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class SeasonClose:
+    """How a season close went at startup, until the admin cog reports it.
+
+    Attributes:
+        season: The season's year.
+        channel_id: Where the owner asked for it.
+        accounts: How many accounts were archived, or ``None`` if it failed.
+        backup: Name of the backup file written first.
+    """
+
+    season: int
+    channel_id: int
+    accounts: int | None
+    backup: str
 
 
 def _log_if_slow(ctx: commands.Context[commands.Bot]) -> None:
@@ -115,6 +134,7 @@ class FlyconomyBot(commands.Bot):
         )
         self.settings = settings
         self.db: Database
+        self.season_close: SeasonClose | None = None
         # One budget per member across every game command. A per-command
         # cooldown would be sidestepped by rotating between commands.
         self.limiter = SlidingWindowLimiter(
@@ -145,6 +165,9 @@ class FlyconomyBot(commands.Bot):
         """
         self.db = await Database.connect(self.settings.database_path)
         log.info("Database ready at %s", self.settings.database_path)
+        # Before the cogs, so no game, timer, or web request can be holding
+        # last season's money while the economy is wiped.
+        self.season_close = await self._close_pending_season()
 
         for extension in EXTENSIONS:
             await self.load_extension(extension)
@@ -152,6 +175,28 @@ class FlyconomyBot(commands.Bot):
         log.info("Loaded %d extensions", len(EXTENSIONS))
 
         await self.sync_commands()
+
+    async def _close_pending_season(self) -> SeasonClose | None:
+        """Back up the database and close a season, if the owner asked for one.
+
+        A failure is reported rather than raised: the wipe is one transaction,
+        so the old season is intact, and a bot that will not start is worse
+        than one still running it.
+        """
+        pending = await self.db.take_season_close()
+        if pending is None:
+            return None
+        # Timed, so a retry after a failed close never trusts an older backup.
+        stamp = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+        backup = self.settings.database_path.with_name(f"season-{pending.season}-{stamp}.db")
+        accounts: int | None = None
+        try:
+            await self.db.back_up(backup)
+            accounts = await self.db.close_season(pending.season, time.time())
+            log.info("Closed season %d: %d accounts archived", pending.season, accounts)
+        except Exception:
+            log.exception("Could not close season %d; nothing was wiped", pending.season)
+        return SeasonClose(pending.season, pending.channel_id, accounts, backup.name)
 
     async def sync_commands(self) -> int:
         """Publish slash commands to Discord.

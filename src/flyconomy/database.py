@@ -32,7 +32,7 @@ from flyconomy.errors import DailyBuyLimitError, InsufficientFundsError
 log = logging.getLogger(__name__)
 
 #: Schema version this build expects. Bump it and add a migration below.
-SCHEMA_VERSION: Final = 16
+SCHEMA_VERSION: Final = 17
 
 #: Balance columns that may be adjusted. Values are interpolated into SQL, so
 #: every caller is checked against this set first.
@@ -45,6 +45,26 @@ _CASH_COLUMNS: Final[frozenset[str]] = frozenset({"wallet", "bank"})
 #: market tick's worth of slack: ticks drift by a fraction of a second, and an
 #: exact hour would let that drift push every snapshot one tick later.
 _BALANCE_SNAPSHOT_SECONDS: Final = 60 * 60 - economy.FLX_TICK_MINUTES * 60 // 2
+
+#: Tables :meth:`Database.close_season` empties. Anything left out survives
+#: into the next season, so ``tests/test_season_close.py`` makes a new table
+#: choose a side: money carried over would dwarf a fresh $1,000 start.
+SEASON_TABLES: Final[tuple[str, ...]] = (
+    "bank",
+    "security",
+    "resets",
+    "flx_purchases",
+    "wagers",
+    "escrow",
+    "jackpot_entries",
+    "lottery_entries",
+    "tournament_entries",
+    "bounties",
+)
+
+#: When the running season began: the moment the last one closed. The graphs
+#: start here, so a new season is not drawn against the old one's fortunes.
+_SEASON_START: Final = "(SELECT COALESCE(MAX(closed), 0) FROM seasons)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,6 +322,19 @@ class DailyPayout:
     day: str
     accounts: int
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class PendingClose:
+    """A season the owner has asked to close at the next startup.
+
+    Attributes:
+        season: The season's year.
+        channel_id: Where they asked, which is where the outcome is reported.
+    """
+
+    season: int
+    channel_id: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -634,19 +667,20 @@ class Database:
             )
 
     async def price_history(self, since: int) -> list[tuple[int, int]]:
-        """Return every recorded ``(at, price)`` from ``since`` on, oldest first."""
+        """Return this season's ``(at, price)`` records from ``since`` on, oldest first."""
         async with self._reader.execute(
-            "SELECT at, price FROM price_history WHERE at >= ? ORDER BY at", (since,)
+            f"SELECT at, price FROM price_history WHERE at >= MAX(?, {_SEASON_START}) ORDER BY at",  # noqa: S608
+            (since,),
         ) as cursor:
             rows = await cursor.fetchall()
         return [(int(row["at"]), int(row["price"])) for row in rows]
 
     async def net_worth_history(self, since: int) -> list[NetWorthPoint]:
-        """Return every balance snapshot from ``since`` on, oldest first."""
+        """Return this season's balance snapshots from ``since`` on, oldest first."""
         async with self._reader.execute(
-            "SELECT b.at, b.user, b.wallet + b.bank + b.crypto * p.price AS net_worth "
+            "SELECT b.at, b.user, b.wallet + b.bank + b.crypto * p.price AS net_worth "  # noqa: S608
             "FROM balance_history AS b JOIN price_history AS p USING (at) "
-            "WHERE b.at >= ? ORDER BY b.at, b.user",
+            f"WHERE b.at >= MAX(?, {_SEASON_START}) ORDER BY b.at, b.user",
             (since,),
         ) as cursor:
             rows = await cursor.fetchall()
@@ -656,12 +690,12 @@ class Database:
         ]
 
     async def supply_history(self, since: int) -> list[SupplyPoint]:
-        """Return the economy's total money at each snapshot from ``since`` on, oldest first."""
+        """Return the economy's total money at each of this season's snapshots, oldest first."""
         async with self._reader.execute(
-            "SELECT b.at, SUM(b.bank) AS banks, SUM(b.wallet) AS wallets, "
+            "SELECT b.at, SUM(b.bank) AS banks, SUM(b.wallet) AS wallets, "  # noqa: S608
             "SUM(b.crypto * p.price) AS coins "
             "FROM balance_history AS b JOIN price_history AS p USING (at) "
-            "WHERE b.at >= ? GROUP BY b.at ORDER BY b.at",
+            f"WHERE b.at >= MAX(?, {_SEASON_START}) GROUP BY b.at ORDER BY b.at",
             (since,),
         ) as cursor:
             rows = await cursor.fetchall()
@@ -2220,6 +2254,138 @@ class Database:
                 "UPDATE bank SET wallet = wallet + ? WHERE user = ?", (hold.stake, user_id)
             )
 
+    # -------------------------------------------------------------- season --
+
+    async def request_season_close(self, season: int, channel_id: int) -> bool:
+        """Record that ``season`` should be closed at the next startup.
+
+        Args:
+            season: The season's year.
+            channel_id: Where to report the outcome.
+
+        Returns:
+            ``False`` if that season is already closed or already waiting to be.
+        """
+        async with self._transaction() as db:
+            cursor = await db.execute(
+                "INSERT INTO seasons (season, channel) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                (season, channel_id),
+            )
+            return cursor.rowcount > 0
+
+    async def season_requested(self, season: int) -> bool:
+        """Return whether ``season`` is closed, or waiting to be."""
+        async with self._reader.execute(
+            "SELECT 1 FROM seasons WHERE season = ?", (season,)
+        ) as cursor:
+            return await cursor.fetchone() is not None
+
+    async def take_season_close(self) -> PendingClose | None:
+        """Take the request to close a season, if there is one, and forget it.
+
+        Forgotten before anything is done about it, so the backup does not
+        hold the request: restoring one that did would wipe the season again
+        on the next start. If the close then fails, the owner asks again.
+        """
+        async with self._transaction() as db:
+            async with db.execute(
+                "SELECT season, channel FROM seasons WHERE closed IS NULL"
+            ) as cursor:
+                row = await cursor.fetchone()
+            await db.execute("DELETE FROM seasons WHERE closed IS NULL")
+        return PendingClose(int(row["season"]), int(row["channel"])) if row else None
+
+    async def back_up(self, path: Path) -> None:
+        """Write a complete copy of the database to ``path``, which must not exist.
+
+        ``VACUUM INTO`` rather than a file copy, because recent writes live in
+        the write-ahead log beside the database and a copy would miss them.
+        """
+        async with self._lock:
+            await self._db.execute("VACUUM INTO ?", (str(path),))
+
+    async def close_season(self, season: int, now: float) -> int:
+        """Archive the final standings and wipe the economy for a new season.
+
+        One transaction, so a crash leaves either the old season untouched or
+        the new one ready, never a half-wiped economy.
+
+        Money in play goes back to whoever put it up *before* the standings are
+        taken, so nobody is ranked lower for having a bet, a tournament entry,
+        or a bounty open. The lottery pot belongs to nobody and is destroyed;
+        ``$closeseason`` runs a last draw first so that it is normally empty.
+
+        Only call this before the cogs load. A board, match, or jackpot round
+        still live in memory would rake last season's money into the new pot.
+
+        Achievements, career stats, tournament results, and history all stay.
+        So does ``daily_payouts``: it holds no balances, and clearing it would
+        let today's interest be paid twice.
+
+        Args:
+            season: The season's year.
+            now: Unix time, which becomes the start of the new season.
+
+        Returns:
+            How many accounts were archived.
+
+        Raises:
+            ValueError: If that season is already closed.
+        """
+        async with self._transaction() as db:
+            claimed = await db.execute(
+                "INSERT INTO seasons (season, closed, price) "
+                "SELECT ?, ?, price FROM market WHERE id = 1 ON CONFLICT DO NOTHING",
+                (season, now),
+            )
+            if claimed.rowcount == 0:
+                msg = f"season {season} is already closed"
+                raise ValueError(msg)
+
+            # Each stake goes back to the balance that paid it.
+            await db.execute(
+                "UPDATE bank SET "
+                "wallet = wallet"
+                " + (SELECT COALESCE(SUM(amount), 0) FROM wagers w WHERE w.user = bank.user)"
+                " + (SELECT COALESCE(SUM(amount), 0) FROM jackpot_entries j"
+                "    WHERE j.user = bank.user)"
+                " + (SELECT COALESCE(SUM(stake), 0) FROM escrow e"
+                "    WHERE bank.user IN (e.first_user, e.second_user)), "
+                "bank = bank"
+                " + (SELECT COALESCE(SUM(fee), 0) FROM tournament_entries t"
+                "    WHERE t.user = bank.user)"
+                " + (SELECT COALESCE(SUM(amount), 0) FROM bounties o WHERE o.poster = bank.user)"
+            )
+            archived = await db.execute(
+                "INSERT INTO season_standings "
+                "(season, place, user, wallet, bank, crypto, miner, security, net_worth) "
+                "SELECT ?, ROW_NUMBER() OVER (ORDER BY worth DESC, user), "
+                "user, wallet, bank, crypto, miner, level, worth FROM ("
+                "  SELECT b.*, COALESCE(s.level, 0) AS level, "
+                "  b.wallet + b.bank + b.crypto * m.price AS worth "
+                "  FROM bank b JOIN market m ON m.id = 1 LEFT JOIN security s ON s.user = b.user)",
+                (season,),
+            )
+            for table in SEASON_TABLES:
+                await db.execute(f"DELETE FROM {table}")  # noqa: S608 - names from a constant
+            await db.execute("UPDATE lottery SET pot = 0")
+            await db.execute(
+                "UPDATE market SET price = ?, regime = 'calm', regime_ticks = 0",
+                (economy.FLX_PRICE,),
+            )
+            return archived.rowcount
+
+    async def season_standings(
+        self, season: int, limit: int = economy.LEADERBOARD_SIZE
+    ) -> list[LeaderboardEntry]:
+        """Return a closed season's final net worth ranking, richest first."""
+        async with self._reader.execute(
+            "SELECT user, net_worth FROM season_standings WHERE season = ? ORDER BY place LIMIT ?",
+            (season, limit),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [LeaderboardEntry(int(row["user"]), int(row["net_worth"])) for row in rows]
+
     async def delete_account(self, user_id: int) -> bool:
         """Delete a member's account, on a moderator's behalf.
 
@@ -2363,6 +2529,7 @@ class Database:
             await db.execute("DELETE FROM balance_history WHERE user = ?", (user_id,))
             await db.execute("DELETE FROM career WHERE user = ?", (user_id,))
             await db.execute("DELETE FROM achievements WHERE user = ?", (user_id,))
+            await db.execute("DELETE FROM season_standings WHERE user = ?", (user_id,))
             return await self._purge_on(db, user_id)
 
     async def _purge_on(self, db: aiosqlite.Connection, user_id: int) -> PurgeResult:
@@ -2850,6 +3017,36 @@ async def _migration_16_achievements(db: aiosqlite.Connection) -> None:
     )
 
 
+async def _migration_17_seasons(db: aiosqlite.Connection) -> None:
+    """Add closed seasons and their final standings.
+
+    The ``bank`` table is untouched. A ``seasons`` row with no ``closed`` time
+    is a close the owner has asked for that the next startup will carry out.
+    """
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS seasons ("
+        "  season INTEGER PRIMARY KEY,"
+        "  channel INTEGER,"
+        "  closed REAL,"
+        "  price INTEGER"
+        ")"
+    )
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS season_standings ("
+        "  season INTEGER NOT NULL,"
+        "  place INTEGER NOT NULL,"
+        "  user INTEGER NOT NULL,"
+        "  wallet INTEGER NOT NULL,"
+        "  bank INTEGER NOT NULL,"
+        "  crypto INTEGER NOT NULL,"
+        "  miner INTEGER NOT NULL,"
+        "  security INTEGER NOT NULL,"
+        "  net_worth INTEGER NOT NULL,"
+        "  PRIMARY KEY (season, place)"
+        ") WITHOUT ROWID"
+    )
+
+
 _MIGRATIONS: Final = {
     1: _migration_1_base_schema,
     2: _migration_2_unique_user,
@@ -2867,4 +3064,5 @@ _MIGRATIONS: Final = {
     14: _migration_14_bounties,
     15: _migration_15_tournament,
     16: _migration_16_achievements,
+    17: _migration_17_seasons,
 }

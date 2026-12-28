@@ -303,7 +303,7 @@ Badges are bragging rights and pay nothing. `/resetme` doesn't take them away.
 - **`/resetme` is a last resort, not a comeback.** It deletes everything you own — cash, coins, miner, security — and seeds you a fresh account. Reset again straight away and you get less: $1,000, then $500, then $250, then nothing. Leave it 24 hours and you're back to the full $1,000. Starting over is allowed; doing it four times in a day just leaves you with nothing.
 - **Balances can't go negative.** A bet you can't cover is refused, not overdrawn.
 - **Nothing is stranded.** Every button — blackjack, crash, mines, tic-tac-toe — pays out or refunds on its own if you walk away mid-hand. A mines board you abandon cashes out at whatever it had reached.
-- **The season resets each January.** Everything you build is for the year.
+- **The season resets each January.** Only your badges carry over.
 
 ```
 BANKING     /balance  /deposit  /withdraw  /pay  /leaderboard  /wallets

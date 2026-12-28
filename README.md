@@ -36,6 +36,7 @@ classic prefix command, such as `$balance`.
   - [Casino payouts](#casino-payouts)
   - [Keeping the economy honest](#keeping-the-economy-honest)
   - [Surviving a season](#surviving-a-season)
+  - [Closing a season](#closing-a-season)
   - [The market is the only place money multiplies](#the-market-is-the-only-place-money-multiplies)
   - [Steering the market](#steering-the-market)
   - [Transfers](#transfers)
@@ -376,6 +377,8 @@ Graphs begin when the bot first runs with this version. Before that, the bot
 kept no history. Each market tick records the price, every five minutes.
 Every balance is recorded once an hour. A `$purge` deletes the member's
 history. A self-reset keeps it, so the reset shows on the graph.
+[Closing a season](#closing-a-season) starts the graphs again from that moment;
+the older records stay in the database.
 
 ## Upgrade from version 1
 
@@ -652,6 +655,7 @@ which is the wrong place to advertise a command nobody else can run.
 | `$wipe confirm` | The yearly reset: deletes every account and all history, and puts the market, lottery, and jackpot back to a fresh install. Only the published guide's message record is kept. Without `confirm` it only explains itself. Back up the database file first, and restart the bot afterwards to clear any game still open in memory. |
 | `$sync` | Republishes slash commands to Discord. Run this after adding or renaming a command. |
 | `$draw` | Runs a lottery draw immediately instead of waiting for the schedule. |
+| `$closeseason [year]` | Ends the season and wipes the economy for the next one. On its own it only describes what would happen; naming the year does it. See [Closing a season](#closing-a-season). |
 | `$pot <amount>` | Sets the lottery pot to an exact amount, and reports what it was. For cutting back a pot inflated by abuse. |
 | `$guide [repost]` | Publishes the member guide now instead of at the next restart. `repost` re-sends it, moving it to the bottom of the channel. |
 | `$startevent <goldrush\|charity\|crimewave\|drop>` | Starts a server event now, in the announcement channel, or where you ran it when none is set. A timed event replaces any running one. |
@@ -907,6 +911,41 @@ or if growth stops looking linear.
 
 To make a season shorter or longer, move the cap: it is very close to the only
 number that decides how big the endgame gets.
+
+### Closing a season
+
+`$closeseason` ends the season. On its own it says what would happen and changes
+nothing. To go ahead, name the year: `$closeseason 2026`. Through the end of
+January it closes the year before, so it works on either side of midnight on
+New Year's Eve.
+
+1. If anyone holds a ticket, the lottery draws one last time. With no entrants
+   the pot is destroyed, because it belongs to nobody.
+2. The bot restarts. The close runs as it starts, before any game, timer, or web
+   page is up, so nothing can be in play. Docker Compose brings the bot back on
+   its own; anywhere else, start it again by hand.
+3. The database is copied to `season-<year>-<time>.db` beside the original. If
+   the copy fails, nothing is wiped.
+4. Every open bet, jackpot ante, match stake, tournament fee, and bounty goes
+   back to whoever paid it, and the final standings are archived.
+5. Every balance, coin, miner, security level, and reset history is wiped, and
+   Flyxcoin goes back to $10,000. Steps 4 and 5 are one transaction, so a crash
+   cannot leave the economy half wiped.
+
+The bot then reports back where you ran the command, and posts the top ten to
+`FLYCONOMY_LOTTERY_ANNOUNCE_CHANNEL_ID`. Achievements, career stats, and past
+tournament results are kept. An account is created again, with $1,000, the next
+time its member plays.
+
+To undo a close, stop the bot, copy the backup over the database, and start it
+again. With Docker Compose:
+
+```bash
+docker compose down
+docker run --rm -v flyconomy-bot_flyconomy-data:/data alpine \
+    cp /data/season-2026-20270101-000500.db /data/bot.db
+docker compose up -d
+```
 
 ### The market is the only place money multiplies
 
@@ -1305,6 +1344,7 @@ The suite is organized by concern:
 | `test_antiabuse.py` | That no game is profitable, faucets stay throttled, and the limits hold. |
 | `test_ratelimit.py` | The sliding window limiter, on an injected clock. |
 | `test_season.py` | That a 365-day season stays bounded and grows linearly. |
+| `test_season_close.py` | That closing a season archives it, and that no money crosses into the next one. |
 | `test_lottery.py` | The pot, entries, draws, and the rake. |
 | `test_blackjack.py` | The blackjack ruleset: hand values, soft aces, dealer policy, payouts. |
 | `test_crash.py` | The crash ruleset: the multiplier curve, the crash-point sampler, and its house edge. |

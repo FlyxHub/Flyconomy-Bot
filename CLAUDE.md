@@ -48,7 +48,8 @@ self-reset history one in migration 9, the daily interest ledger one in migratio
 market's regime plus the daily Flyxcoin buying ledger one in migration 11, and the
 dashboard's price and balance history two in migration 12, and held one-player board stakes
 one in migration 13, bounties one in migration 14, the weekly tournament two in
-migration 15, and achievements two (`career`, `achievements`) in migration 16; the
+migration 15, achievements two (`career`, `achievements`) in migration 16, and closed seasons
+two (`seasons`, `season_standings`) in migration 17; the
 `bank` table is still untouched. A
 member with no `security` row is level 0, so that migration writes no rows at all — a per-member
 level that defaults to zero needs a table and a `LEFT JOIN`, not a sixth column on `bank`.
@@ -275,6 +276,18 @@ season — `tests/test_season.py` pins both halves, including a 500-account serv
 The accepted cost is that an untouched account still grows all year, which makes a seeded second
 account a straight multiplier on the only faucet that compounds, needing no attention after the day
 it is seeded. That is a Discord-level problem, not an economy-level one.
+
+**The season is closed at startup, never while running.** `$closeseason <year>` only records the
+request and shuts the bot down; `FlyconomyBot._close_pending_season` does the work in
+`setup_hook` before any cog loads. That ordering is the whole safety argument: a mines board or
+jackpot round alive in memory across the wipe would rake last season's stake into the new pot, and
+an instant bet between its stake and its payout would be paid into a fresh account. Three more
+things are load-bearing. `Database.close_season` hands back everything in play before it ranks
+anyone, in the wipe's own transaction. A new table must be put in `SEASON_TABLES` or in
+`KEPT_TABLES` in `tests/test_season_close.py`, which fails until it is, because one leftover
+$100,000 pot would decide a season everyone starts with $1,000. And `daily_payouts` is kept, or
+today's interest could be paid twice. History is kept too: the graphs' queries start at the last
+close instead.
 
 **A sink is the safe direction.** `secure` is the counterweight added when robbery was driving
 people away from the games: it buys down the odds a `rob` against you lands, costs bank money,
