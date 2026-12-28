@@ -467,24 +467,17 @@ SHADE = [
 ]
 
 
-def strike(x, y, size, high=0.05, soft=0.022):
-    """The mark as a die leaves it: the backing just proud of the field, and the F
-    and the feathers cut to a ridge above it."""
-    h = press(inside(outline(trace(BACKING, size)), x, y), high * 0.42, soft)
-    for shape in (LETTER, *FEATHERS):
-        d = inside(outline(trace(shape, size)), x, y)
-        t = np.clip(d / soft + 0.5, 0, 1)
-        h += high * (0.55 * t * t * (3 - 2 * t) + 0.5 * np.clip(d / 0.05, 0, 1))
-    return h
+def inks(size):
+    """The mark in its own colours, from the bottom up: each outline, its colour, its height."""
+    ink_, dusk = mat("gilt", "#f0b440", 0, 0.32, coat=0.5), mat("dusk", "#9a5d14", 0, 0.32, coat=0.5)
+    plate = mat("plate", "#4b1378", 0, 0.32, coat=0.6)
+    parts = ((BACKING, plate, 0), (LETTER, ink_, 0.0015), (SHADE, dusk, 0.0025), *((f, ink_, 0.0015) for f in FEATHERS))
+    return [(trace(runs, size), m, up) for runs, m, up in parts]
 
 
 def print_mark(size, z, flip=False):
-    """The mark in its own colours, laid flat at a height; ``flip`` faces it down."""
-    ink_, dusk = mat("gilt", "#f0b440", 0, 0.32, coat=0.5), mat("dusk", "#9a5d14", 0, 0.32, coat=0.5)
-    plate = mat("plate", "#4b1378", 0, 0.32, coat=0.6)
-    parts = [slab(trace(BACKING, size), 0.0015, plate, bevel=0)]
-    for shape, m, up in ((LETTER, ink_, 0.0015), (SHADE, dusk, 0.0025), *((f, ink_, 0.0015) for f in FEATHERS)):
-        parts.append(slab(trace(shape, size), 0.0015, m, (0, 0, up), bevel=0))
+    """The mark laid flat at a height; ``flip`` faces it down."""
+    parts = [slab(line, 0.0015, m, (0, 0, up), bevel=0) for line, m, up in inks(size)]
     return group(parts, (0, 0, z), (0, math.pi if flip else 0, 0))
 
 
@@ -997,22 +990,22 @@ def rocket():
         ),
         lathe([(0.27, 0.05), (0.19, -0.08), (0.2, -0.16), (0.27, -0.32), (0.31, -0.42), (0.28, -0.42),
                (0.2, -0.2), (0, -0.1)], dark()),
-        cyl(0.016, 0.3, (0, 0, 4.2), gold(), 0.004, n=32),
+        cyl(0.034, 0.3, (0, 0, 4.2), gold(), 0.01, n=32),
     ]  # fmt: skip
     for i in range(3):
-        a = i * TAU / 3 + D(-90) + 0.36
+        a = i * TAU / 3 + D(98)  # One behind: end on, a fin is only a line.
         fin = curve([(0.36, 0.08), (0.62, -0.06), (0.98, -0.42)], 8) + curve(
             [(1.04, -0.36), (1.03, 0.1), (0.86, 0.62), (0.44, 1.32)], 8
         )
-        o.append(slab(fin, 0.07, violet(), (0, 0, 0), (0, 0, 0), 0.028))
+        o.append(slab(fin, 0.09, violet(), (0, 0, 0), (0, 0, 0), 0.034))
         o[-1].matrix_world = (
             Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(D(90), 4, "X") @ Matrix.Translation((0, 0, -0.035))
         )
         o[-1].matrix_basis = o[-1].matrix_world
     glass = mat("glass", "#ffcf6e", 0, 0.05, coat=1, emit=1.4)
-    for z, r in ((2.3, 0.155), (1.72, 0.1)):
-        y = {2.3: -0.505, 1.72: -0.525}[z]
-        o += [ring(r, 0.034, (0, y, z), gold(), (D(90), 0, 0)), ball(r * 0.98, (0, y + 0.02, z), glass)]
+    for z, r in ((2.3, 0.21), (1.6, 0.13)):
+        y = {2.3: -0.5, 1.6: -0.525}[z]
+        o += [ring(r, 0.05, (0, y, z), gold(), (D(90), 0, 0)), ball(r * 0.98, (0, y + 0.02, z), glass)]
         o[-1].scale = (1, 0.25, 1)
     return o
 
@@ -1057,7 +1050,8 @@ def fire():
 def launch():
     flame = fire()
     flame.location = (0, 0, -0.34)
-    ship = group([*rocket(), flame], (0, 0, 0.98), (0, 0, D(-8)), 0.62)
+    ship = group([*rocket(), flame], (0, 0, 0.98), (0, 0, D(-8)))
+    ship.scale = (0.8, 0.8, 0.68)
     up = lambda t: ease(t, 0.06, 1)
     burn = lambda t: ease(t, 0, 0.14)
     shake = lambda t: burn(t) * (1 - up(t) * 0.7) * 0.012
@@ -1075,8 +1069,8 @@ def launch():
     lathe([(1.5, 0), (1.5, 0.1), (1.44, 0.15), (0.75, 0.15), (0.7, 0.1), (0, 0.1)], dark(), smooth=False)
     ring(1.2, 0.02, (0, 0, 0.155), mat("mark", "#f6c14b", 0, 0.4, emit=1.5))
     for i in range(3):
-        a = i * TAU / 3 + D(-90) + 0.36 - D(8)
-        cube((0.08, 0.1, 0.62), (0.56 * math.cos(a), 0.56 * math.sin(a), 0.44), steel(), 0.02, (0, D(-6), a))
+        a = i * TAU / 3 + D(90)
+        cube((0.11, 0.14, 0.62), (0.68 * math.cos(a), 0.68 * math.sin(a), 0.44), steel(), 0.02, (0, D(-6), a))
     return (1.4, -8.8, 1.9), (0.05, 0, 2.06), 45, 6
 
 
@@ -1154,18 +1148,18 @@ def derby():
         c, k = w * 0.16, min(1, w / 0.13)
         h *= 0.6 + 0.4 * k
         return [(-w, -h + 0.025 * k), (-w + 0.025 * k, -h), (w - 0.025 * k, -h), (w, -h + 0.025 * k),
-                (w, h - 0.03 * k), (w - 0.03 * k, h), (c + 0.062 * k, h), (c + 0.044 * k, h - g),
-                (c - 0.044 * k, h - g), (c - 0.062 * k, h), (-w + 0.04 * k, h - 0.004),
+                (w, h - 0.03 * k), (w - 0.03 * k, h), (c + 0.075 * k, h), (c + 0.05 * k, h - g),
+                (c - 0.05 * k, h - g), (c - 0.075 * k, h), (-w + 0.04 * k, h - 0.004),
                 (-w, h - 0.05 * k)]  # fmt: skip
 
     iron = mat("shoe", "#c6cad6", 1, 0.25, bump=0.1, scale=5)
     parts = [sweep(path, profile, iron, 260, crease=28)]
-    for s in (0.17, 0.235, 0.3, 0.365, 0.635, 0.7, 0.765, 0.83):
+    for s in (0.18, 0.265, 0.35, 0.65, 0.735, 0.82):
         here, ahead = Vector(path(s)), Vector(path(s + 0.002))
         along = (ahead - here).normalized()
         c = width(s) * 0.16
-        at = (here.x - along.y * c, here.y + along.x * c, 0.036)
-        parts.append(cube((0.105, 0.062, 0.05), at, gold(), 0.016, (0, 0, math.atan2(along.y, along.x)), 3))
+        at = (here.x - along.y * c, here.y + along.x * c, 0.05)
+        parts.append(cube((0.17, 0.115, 0.075), at, gold(), 0.024, (0, 0, math.atan2(along.y, along.x)), 3))
     # The clip at the toe that keeps it square on the hoof.
     clip = slab([(-0.15, 0), (0.15, 0), (0.07, 0.17), (-0.07, 0.17)], 0.05, iron, (0, 1.2, -0.06), (D(-82), 0, 0), 0.02)
     parts.append(clip)
@@ -1221,9 +1215,9 @@ def jackpot():
 def war():
     def sword():
         def blade(s):
-            w = (0.15 - 0.035 * s) * (1 if s < 0.86 else math.sqrt(max(0.0004, 1 - ((s - 0.86) / 0.14) ** 1.6)))
+            w = (0.215 - 0.045 * s) * (1 if s < 0.86 else math.sqrt(max(0.0004, 1 - ((s - 0.86) / 0.14) ** 1.6)))
             g = 0.018 * there_and_back(s, 0.0, 0.03, 0.4, 0.86)
-            h = 0.034 * (1 - 0.5 * s)
+            h = 0.046 * (1 - 0.5 * s)
             half = [(-w, 0), (-w * 0.36, h * 0.8), (-w * 0.2, h - g), (w * 0.2, h - g), (w * 0.36, h * 0.8)]
             return [(u, -v) for u, v in half] + [(-u, v) for u, v in half]
 
@@ -1235,20 +1229,20 @@ def war():
         parts = [sweep(lambda s: (0, 0.42 + 2.95 * s), blade, steel(), 160, crease=8)]
         parts.append(
             sweep(lambda s: (-0.56 + 1.12 * s, 0.4 + 0.2 * (2 * s - 1) ** 4),
-                  lambda s: [(u * tip(s), v * tip(s)) for u, v in oval(0.07, 0.075)], gold(), 120)
+                  lambda s: [(u * tip(s), v * tip(s)) for u, v in oval(0.092, 0.095)], gold(), 120)
         )  # fmt: skip
-        parts.append(cube((0.3, 0.2, 0.17), (0, 0.4, 0), gold(), 0.045))
-        grip = mat("grip", "#3d1160", 0, 0.5, bump=0.3, scale=40)
-        r = lambda s: 0.068 + 0.012 * math.sin(math.pi * s) + 0.007 * math.cos(TAU * 13 * s)
+        parts.append(cube((0.42, 0.25, 0.22), (0, 0.4, 0), gold(), 0.06))
+        grip = mat("grip", "#5a1c8c", 0, 0.34, coat=0.6)
+        r = lambda s: 0.09 + 0.022 * math.sin(math.pi * s)
         parts.append(sweep(lambda s: (0, -0.42 + 0.76 * s), lambda s: oval(r(s), r(s) * 0.85), grip, 200))
-        parts.append(ring(0.075, 0.018, (0, -0.4, 0), gold(), (D(90), 0, 0)))
-        pommel = lathe([(0, -0.085), (0.13, -0.08), (0.17, -0.04), (0.17, 0.04), (0.13, 0.08), (0, 0.085)], gold(), smooth=False)
-        pommel.location = (0, -0.56, 0)
+        parts.append(ring(0.095, 0.03, (0, -0.4, 0), gold(), (D(90), 0, 0)))
+        pommel = lathe([(0, -0.11), (0.16, -0.1), (0.205, -0.05), (0.205, 0.05), (0.16, 0.1), (0, 0.11)], gold(), smooth=False)
+        pommel.location = (0, -0.58, 0)
         parts += [pommel]
         group(parts, (0, 0, 0), (D(90), 0, 0))
 
     swing = lambda t: there_and_back(t, 0.02, 0.3, 0.32, 0.46) + 0.1 * hop(t, 0.46, 0.62)
-    for s, y in ((-1, 0), (1, 0.12)):
+    for s, y in ((-1, 0), (1, 0.15)):
         g = group([o for o in new(sword) if o.parent is None], (s * 1.12, y, 0.72), (0, -s * D(33), 0))
         move(g, "rotation_euler", lambda t, s=s: (0, s * D(19) * swing(t), 0))
         move(g, "location", lambda t, s=s: (s * 0.12 * swing(t), 0, 0))
@@ -1275,7 +1269,7 @@ def snips(m):
     for k in (-1, 1):
 
         def blade(s):
-            w = 0.115 * (1 - s) ** 0.62 + 0.008
+            w = 0.15 * (1 - s) ** 0.62 + 0.01
             return [(-w, 0), (w * 0.9, 0), (w, 0.012), (w * 0.35, 0.05), (-w * 0.8, 0.05), (-w, 0.03)]
 
         parts = [
@@ -1309,9 +1303,9 @@ def leaf(at, rot, w=1.3, h=1.75):
     parts = [page]
     near = lambda x, y: Vector(onto(x, y)) + Vector((0, 0, 0.002))
     line = mat("rule", "#a99be0", 0, 0.5)
-    for i in range(12):
-        parts.append(stick(rect(0, h / 2 - 0.26 - i * 0.118, w / 2 - 0.004, 0.0045), line, near, 0.03))
-    parts.append(stick(rect(-w / 2 + 0.2, 0, 0.005, h / 2 - 0.004), crimson(), near, 0.03))
+    for i in range(7):
+        parts.append(stick(rect(0, h / 2 - 0.3 - i * 0.2, w / 2 - 0.004, 0.011), line, near, 0.03))
+    parts.append(stick(rect(-w / 2 + 0.22, 0, 0.012, h / 2 - 0.004), crimson(), near, 0.03))
     return group(parts, at, rot)
 
 
@@ -1333,11 +1327,19 @@ def tictactoe():
     tile = mat("tile", "#37134f", 0, 0.3, coat=0.8)
     for i in range(9):
         slab(rounded(1.36, 1.36, 0.16), 0.08, tile, ((i % 3 - 1) * 1.48, (i // 3 - 1) * 1.48, 0.13), bevel=0.025)
-    a, b = 0.13, 0.46
-    cross = [(a, a), (b, a), (b, -a), (a, -a), (a, -b), (-a, -b), (-a, -a), (-b, -a), (-b, a), (-a, a), (-a, b), (a, b)]
+    # Each cross comes to a ridge: a flat top mirrored the dark sky and went black.
+    a, b = 0.15, 0.5
+    turn = lambda x, y, k: ((x, y), (-y, x), (-x, -y), (y, -x))[k]
+    rim = [turn(x, y, k) for k in range(4) for x, y in ((a, -a), (b, -a), (b, a))]
+    cross = [(x, y, z) for z in (0, 0.11) for x, y in rim]
+    cross += [(0, 0, 0.25), *((*turn(b - a, 0, k), 0.25) for k in range(4))]
+    sides = [tuple(range(12))[::-1], *((i, (i + 1) % 12, (i + 1) % 12 + 12, i + 12) for i in range(12))]
+    for k in range(4):
+        i, j, m, n = (12 + (3 * k + q) % 12 for q in range(4))
+        sides += [(i, j, 25 + k, 24), (j, m, 25 + k), (m, n, 24, 25 + k)]
     row = 0
     for x, y in ((-1, 1), (0, 0), (1, -1)):
-        o = slab(cross[::-1], 0.2, gold(), (0, 0, -0.1), (0, 0, D(45)), 0.05)
+        o = shape("cross", cross, sides, gold(), (0, 0, -0.1), (0, 0, D(45)), 0.012, 20)
         g = group([o], (x * 1.48, y * 1.48, 0.325))
         t0 = 0.05 + row * 0.15
         row += 1
@@ -1459,39 +1461,19 @@ def padlock():
         ring(0.135, 0.024, (x, 0, 1.462), gold())
     move(loop, "location", lambda t: (0, 0, 0.3 * quick(t, 0.32, 0.6)))
     move(loop, "rotation_euler", lambda t: (0, 0, D(38) * quick(t, 0.45, 1)))
-    plug = [
-        lathe([(0, 0.05), (0.2, 0.05), (0.21, 0.04), (0.21, 0)], gold(), smooth=False),
-        cube((0.045, 0.24, 0.4), (0, 0, 0.12), gold(), 0.01),
-        cube((0.05, 0.13, 0.2), (0, 0, 0.36), gold(), 0.012),
-        lathe([(0.3, -0.035), (0.33, 0), (0.3, 0.035), (0, 0.035)], gold(), smooth=False),
-        lathe([(0.3, -0.035), (0, -0.035)], gold(), smooth=False),
-        group([group([print_mark(0.42, 0.0355)], rot=(0, 0, math.pi))], (0, 0, 0.72), (D(90), 0, D(90))),
-    ]
-    for o in plug[3:5]:
-        o.location, o.rotation_euler = (0, 0, 0.72), (0, D(90), 0)
-    lathe([(0.3, 0), (0.3, 0.03), (0.28, 0.045), (0.22, 0.045)], gold(), smooth=False).matrix_basis = (
-        Matrix.Translation((0, -0.32, 0.72)) @ Matrix.Rotation(D(90), 4, "X")
-    )
-    key = group([group(plug, (0, 0, 0), (0, 0, D(0)))], (0, -0.32, 0.72), (D(90), 0, 0))
-    move(key.children[0], "rotation_euler", lambda t: (0, 0, -D(90) * quick(t, 0, 0.4)))
+    # Its dial is a coin: a key only ever pointed at the camera, and could not be made out.
+    ring(0.485, 0.04, (0, -0.32, 0.75), chrome(), (D(90), 0, 0))
+    dial = group([coin((0, 0, 0), (D(90), 0, 0), 0.45, **PLAIN)], (0, -0.33, 0.75))
+    move(dial, "rotation_euler", lambda t: (0, TAU * quick(t, 0, 0.42), 0))
     return (2.3, -5.8, 2.3), (0.05, -0.1, 1.18), 48, 5
 
 
 def hall():
     bowl = [(0.13, 1.2), (0.2, 1.24), (0.42, 1.34), (0.62, 1.52), (0.76, 1.8), (0.83, 2.15), (0.88, 2.5), (0.95, 2.68)]
 
-    def mark(r, z, a):
-        if not 1.6 < z < 2.62:
-            return 0
-        h = np.zeros(a.shape)
-        for turn in (-math.pi / 2, math.pi / 2):
-            x = ((a - turn + math.pi) % TAU - math.pi) * 0.82
-            h += np.maximum(0, strike(x, np.full(a.shape, z - 2.14), 0.84, 0.05, 0.03))
-        return h
-
     dense = curve(bowl, 40)
     cup = [
-        lathe(dense, gold(), smooth=False, n=900, relief=mark, crease=60),
+        lathe(dense, gold(), smooth=False, n=256, crease=60),
         lathe([(0.95, 2.68), (0.985, 2.69), (0.985, 2.735), (0.95, 2.745), (0.9, 2.72), (0.84, 2.4), (0.76, 1.9), (0.5, 1.5), (0, 1.38)], gold()),
         lathe([(0.6, 0.42), (0.6, 0.47), (0.56, 0.5), (0.4, 0.53), (0.22, 0.6), (0.12, 0.74), (0.1, 0.86)], gold()),
         lathe([(0.1, 0.84), (0.17, 0.87), (0.21, 0.94), (0.17, 1.01), (0.1, 1.04)], gold()),
@@ -1508,6 +1490,26 @@ def hall():
 
         thick = lambda s: oval(0.036 + 0.03 * math.sin(math.pi * s), 0.05 + 0.03 * math.sin(math.pi * s))
         cup.append(sweep(along, thick, gold(), 160, rot=(D(90), 0, 0)))
+    # The mark in enamel on both sides: struck in the same gold, it could not be made out.
+    for side in (-math.pi / 2, math.pi / 2):
+        for line, m, up in inks(0.94):
+            b = bmesh.new()
+            b.faces.new([b.verts.new((x, y, 0)) for x, y in line])
+            bmesh.ops.triangulate(b, faces=b.faces[:])
+            me = bpy.data.meshes.new("enamel")
+            b.to_mesh(me)
+            b.free()
+
+            def onto(x, y, up=up, side=side):
+                z = y + 2.13
+                r = np.interp(z, [p[1] for p in dense], [p[0] for p in dense]) + 0.012 + up * 5
+                a = side + x / 0.84
+                return r * math.cos(a), r * math.sin(a), z
+
+            o = stick(me, m, onto, 0.03)
+            t = o.modifiers.new("t", "SOLIDIFY")
+            t.thickness, t.offset = 0.014, -1
+            cup.append(o)
     g = group(cup, (0, 0, 0), (0, 0, D(5)))
     move(g, "rotation_euler", lambda t: (0, 0, math.pi * quick(t, 0, 1)))
     lathe([(0.86, 0), (0.86, 0.05), (0.8, 0.09), (0.74, 0.32), (0.74, 0.4), (0.7, 0.43), (0, 0.43)], black(), smooth=False)
