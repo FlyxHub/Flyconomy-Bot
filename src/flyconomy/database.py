@@ -2575,34 +2575,6 @@ class Database:
             escrow_holds=len(held),
         )
 
-    async def wipe(self) -> int:
-        """Empty the database for a new season, keeping only the published guide.
-
-        Every table is read from ``sqlite_master`` rather than listed, so a
-        table a later migration adds is wiped without anyone remembering to.
-        The migrations are then re-run to put back the rows they seed (the
-        market, the lottery, the jackpot), which is why they must stay safe to
-        re-run. ``guide`` is kept: it records which Discord messages hold the
-        guide, and losing it would post a second copy under the first.
-
-        Returns:
-            How many accounts were deleted.
-        """
-        async with self._transaction() as db:
-            async with db.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' "
-                "AND name NOT LIKE 'sqlite_%' AND name != 'guide'"
-            ) as cursor:
-                tables = [row[0] for row in await cursor.fetchall()]
-            accounts = 0
-            for table in tables:
-                deleted = await db.execute(f'DELETE FROM "{table}"')  # noqa: S608 - names come from sqlite_master
-                if table == "bank":
-                    accounts = max(deleted.rowcount, 0)
-            for version in sorted(_MIGRATIONS):
-                await _MIGRATIONS[version](db)
-            return accounts
-
 
 async def _add_career(db: aiosqlite.Connection, user_id: int, **amounts: int) -> None:
     """Add to a member's career counters on an open transaction. Zeroes are skipped."""

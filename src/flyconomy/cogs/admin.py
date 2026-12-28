@@ -206,26 +206,6 @@ class Admin(BaseCog, name="Admin"):
             removed.append(f"{result.escrow_holds} live matches, refunding their opponents")
         await ctx.send(f"Purged `{user_id}`, removing {' and '.join(removed)}.")
 
-    @commands.command(name="wipe")
-    async def wipe(self, ctx: commands.Context[FlyconomyBot], confirm: str = "") -> None:
-        """Wipe every account and all history for a new season. Needs `confirm`.
-
-        Args:
-            ctx: Invocation context.
-            confirm: The literal word ``confirm``; anything else changes nothing.
-        """
-        if confirm.lower() != "confirm":
-            await ctx.send(
-                "This deletes every account, balance, coin, and all history, and cannot "
-                "be undone. Back up the database file first, then run `$wipe confirm`."
-            )
-            return
-        accounts = await self.db.wipe()
-        await ctx.send(
-            f"Wiped the economy: {accounts} account(s) deleted. Restart the bot to "
-            "clear any game still open in memory."
-        )
-
     @commands.command(name="sync")
     async def sync(self, ctx: commands.Context[FlyconomyBot]) -> None:
         """Republish slash commands to Discord.
