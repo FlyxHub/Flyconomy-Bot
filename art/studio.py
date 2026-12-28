@@ -552,10 +552,8 @@ def star(r, at):
 
 def coin_face(x, y, r, a, tails, words):
     """The height of a face, and how polished it is there."""
-    # The middle is engine-turned: rays from the centre that wave as they go out.
-    rays = flute(a * 144 / TAU + 0.8 * np.sin(r * 25)) * np.clip(r / 0.5, 0, 1)
-    h = 0.012 + 0.0019 * rays
-    polish = np.full(x.shape, 0.2)
+    h = 0.012 + 0.06 * r * TAU / 24 * flute(a * 24 / TAU) / 2
+    polish = np.full(x.shape, 0.3)
     if tails:
         city = skyline(x * 0.92, y * 0.92 + 0.03) * 1.3
         h = np.where(city > 0.004, 0.012 + city, h)
@@ -564,15 +562,12 @@ def coin_face(x, y, r, a, tails, words):
         mark, plaque, cut = engrave(x - 0.012, y + 0.02, 1.12)
         h = np.where(plaque, 0.01 + mark, h)
         polish = np.where(plaque, np.where(cut, 0.02, 0.27), polish)
-    # A ring, the band the words stand on, and a rope round that.
+    # A ring, the band the words stand on, and a ring round that.
     band = (r > 0.775) & (r < 0.905)
     h, polish = np.where(band, 0.004, h), np.where(band, 0.42, polish)
-    for at, wide in ((0.768, 0.0105), (0.9, 0.007)):
+    for at, wide in ((0.768, 0.0125), (0.918, 0.016)):
         t = np.sqrt(np.clip(1 - ((r - at) / wide) ** 2, 0, 1))
         h, polish = np.where(t > 0, np.maximum(h, 0.004 + 0.03 * t), h), np.where(t > 0, 0.06, polish)
-    rope = np.sqrt(np.clip(1 - ((r - 0.923) / 0.0155) ** 2, 0, 1))
-    twist = 0.62 + 0.38 * np.abs(np.sin(a * 66 + (r - 0.923) * 95))
-    h, polish = np.where(rope > 0, 0.004 + 0.036 * rope * twist, h), np.where(rope > 0, 0.08, polish)
     marks = [e for w in words for e in w]
     for side in (0, math.pi):
         for i, big in ((-2, 0.014), (-1, 0.02), (0, 0.032), (1, 0.02), (2, 0.014)):
