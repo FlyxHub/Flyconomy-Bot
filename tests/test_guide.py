@@ -215,6 +215,7 @@ class TestGuideStaysTrue:
         settings = Settings(discord_token="placeholder")
         for figure in (
             settings.max_bet,
+            economy.LAST_DAY_MAX_BET,
             settings.max_daily_payout,
             settings.lottery_ticket_price,
             economy.STARTING_BANK,

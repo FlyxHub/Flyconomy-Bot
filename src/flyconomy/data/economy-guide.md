@@ -160,6 +160,9 @@ everything and buys `/secure` is a hard collect. `/bounties` lists the biggest.
 
 Every game stakes from your wallet. Maximum bet is **$100,000** a wager.
 
+🎆 **On December 31 it's $1,000,000.** It's the season's last day and everything
+resets after it, so for one day the tables open right up. The odds don't change.
+
 - `/coinflip heads 500` — call it, 2x. Alias `/cf`.
 - `/dice 4 500` — call a face, 6x.
 - `/rps rock 500` — 3x on a win. **The house takes ties.**
@@ -296,7 +299,7 @@ Badges are bragging rights and pay nothing. `/resetme` doesn't take them away.
 
 # 📋 House rules & cheat sheet
 
-- **Maximum bet:** $100,000 a wager. A bet over the limit is refused outright and costs you nothing.
+- **Maximum bet:** $100,000 a wager, $1,000,000 on December 31. A bet over it is refused and costs nothing.
 - **Rate limit:** six game commands per 10 seconds, shared across every game.
 - **Cooldowns:** `beg` 60 seconds · `slots` 5 minutes · `mine` and `rob` 1 hour.
 - **Daily interest:** paid automatically at 8:00 AM to every account, 10% of your bank up to $10,000. You don't claim it, and you can't miss it.

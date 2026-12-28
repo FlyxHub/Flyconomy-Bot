@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import datetime
 import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 
+from flyconomy.cogs.base import BaseCog
 from flyconomy.database import Database
 
 #: A user ID that no real Discord account will collide with in tests.
 ALICE = 111_111_111_111_111_111
 BOB = 222_222_222_222_222_222
 CAROL = 333_333_333_333_333_333
+
+
+@pytest.fixture(autouse=True)
+def ordinary_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the day cogs see, since the table limit is ten times higher on December 31."""
+    monkeypatch.setattr(BaseCog, "today", lambda _self: datetime.date(2026, 6, 1))
 
 
 @pytest.fixture

@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import datetime
 import logging
 import random
 import time
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
 
-from flyconomy import events
+from flyconomy import economy, events
 from flyconomy.errors import RateLimitedError
 from flyconomy.views import split_house_take
 
@@ -53,6 +55,15 @@ class BaseCog(commands.Cog):
     def timezone(self) -> str:
         """IANA timezone used for embed timestamps."""
         return self.bot.settings.timezone
+
+    def today(self) -> datetime.date:
+        """The calendar day in the bot's timezone."""
+        return datetime.datetime.now(ZoneInfo(self.timezone)).date()
+
+    @property
+    def table_limit(self) -> int:
+        """The most one wager may stake today, which is higher on December 31."""
+        return economy.table_limit(self.settings.max_bet, self.today())
 
     @property
     def event(self) -> events.Event | None:

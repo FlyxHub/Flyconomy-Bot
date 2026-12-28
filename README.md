@@ -432,7 +432,7 @@ working directory. Every variable is prefixed with `FLYCONOMY_`.
 | `FLYCONOMY_CREATOR_TAX_USER_ID` | No | None | The creator: credited with the creator tax, and DMed when a Flyxcoin run starts. Unset disables both, regardless of the rate. |
 | `FLYCONOMY_TRANSFER_TAX_RATE` | No | `0.05` | Share of a `pay` transfer withheld as tax. Half feeds the lottery pot, half goes to `FLYCONOMY_CREATOR_TAX_USER_ID`. Capped at `0.5`. |
 | `FLYCONOMY_GUIDE_CHANNEL_ID` | No | None | Channel the bot posts the member guide to and keeps updated. Unset publishes nothing. |
-| `FLYCONOMY_MAX_BET` | No | `100000` | Table limit: the most a member may stake on one wager. |
+| `FLYCONOMY_MAX_BET` | No | `100000` | Table limit: the most a member may stake on one wager. Raised to $1,000,000 on December 31. |
 | `FLYCONOMY_CASINO_WIN_ANNOUNCE_MIN` | No | `10000` | Smallest profit or loss from a game on the casino page that is announced in the announcement channel. |
 | `FLYCONOMY_MAX_FLX_BUY` | No | `100` | Ceiling on the Flyxcoin one member may buy in a day. This is what bounds the market over a season. |
 | `FLYCONOMY_RATE_LIMIT_ACTIONS` | No | `6` | Game commands a member may run per window. |
@@ -839,6 +839,10 @@ mispriced game could do before anyone notices. Bets above it are refused with a
 message naming the limit; nothing is silently clamped, and a refused bet costs
 nothing. Doubling down in blackjack can take a hand to twice the limit, which is
 deliberate and matches how a real table works.
+
+On December 31, in the bot's timezone, the limit is $1,000,000 all day as a
+send-off for the season. It goes up and comes back down at midnight on its own,
+and a higher `FLYCONOMY_MAX_BET` still wins.
 
 **Defenses are bought, not earned.** `secure` is the one upgrade that pays
 nothing back: every dollar it costs leaves the economy, and no level of it ever

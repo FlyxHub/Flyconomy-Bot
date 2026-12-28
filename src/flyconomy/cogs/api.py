@@ -807,7 +807,7 @@ class Api(BaseCog, name="Api"):
         body: dict[str, object] = {
             "wallet": account.wallet if account is not None else 0,
             "bank": account.bank if account is not None else 0,
-            "max_bet": self.settings.max_bet,
+            "max_bet": self.table_limit,
             "table": table_state(table) if table is not None else None,
             "slots_wait": casino.slots_wait(user_id) if isinstance(casino, Gambling) else 0.0,
             "jackpot": self._jackpot(user_id),

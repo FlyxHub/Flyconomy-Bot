@@ -369,7 +369,10 @@ Three further layers, all in place because they cover different failure modes:
   that one method, so a new game cannot forget the cap. Check the limit *before* debiting, so a
   refused bet costs nothing. The jackpot is the one wager that cannot use `_stake`, because its
   ante and its entry have to move in one transaction; it calls `_check_limit` directly instead, and
-  its Join button antes the opener's already-checked amount rather than taking a new one.
+  its Join button antes the opener's already-checked amount rather than taking a new one. Read the
+  limit from `BaseCog.table_limit`, never `settings.max_bet`: it is $1,000,000 on December 31, the
+  season's last day (`economy.table_limit`). `tests/conftest.py` pins the day, so the suite does
+  not start failing on New Year's Eve.
 - **Player-funded pots pay out less than they take in.** The jackpot has no house bankroll behind
   it: the pot is only ever the sum of its entries, and the winner takes it less
   `jackpot.HOUSE_CUT`, so a round can only shrink the supply. Weighting the odds by ante is safe

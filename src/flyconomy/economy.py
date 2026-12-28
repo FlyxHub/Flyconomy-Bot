@@ -1045,6 +1045,21 @@ def roulette_payout_multiplier(bet: int | str, pocket: int | str) -> int:
     return ROULETTE_STRAIGHT_RETURN if bet == pocket else 0
 
 
+#: The table limit on the season's last day, when there is little left to save
+#: money for. Every game still pays back at most what it takes in on average, so
+#: this widens the swings and creates nothing.
+LAST_DAY_MAX_BET: Final = 1_000_000
+
+
+def table_limit(max_bet: int, today: datetime.date) -> int:
+    """Return the most one wager may stake today: ``max_bet``, or more on December 31.
+
+    Never less than ``max_bet``, so a server that plays higher keeps its limit.
+    """
+    last_day = (today.month, today.day) == (12, 31)
+    return max(max_bet, LAST_DAY_MAX_BET) if last_day else max_bet
+
+
 def closing_season(today: datetime.date) -> int:
     """Return the year of the season an owner closing one today must mean.
 

@@ -8,11 +8,9 @@ advertises itself to people who can never run it.
 from __future__ import annotations
 
 import asyncio
-import datetime
 import logging
 import random
 import re
-from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
@@ -254,7 +252,7 @@ class Admin(BaseCog, name="Admin"):
         Raises:
             commands.BadArgument: If ``season`` is not the one that would close.
         """
-        closing = economy.closing_season(datetime.datetime.now(ZoneInfo(self.timezone)).date())
+        closing = economy.closing_season(self.today())
         if season is not None and season != closing:
             raise commands.BadArgument(f"the season to close is {closing}, not {season}")
         if await self.db.season_requested(closing):

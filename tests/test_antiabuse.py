@@ -6,6 +6,7 @@ so these are regression tests: if one fails, that exploit is open again.
 
 from __future__ import annotations
 
+import datetime
 import itertools
 import random
 import time
@@ -404,6 +405,32 @@ class TestTableLimit:
         message = describe_command_error(caught.value)
         assert message is not None
         assert f"{settings.max_bet:,}" in message
+
+    @pytest.mark.parametrize(
+        ("day", "limit"),
+        [
+            (datetime.date(2026, 12, 30), 100_000),
+            (datetime.date(2026, 12, 31), 1_000_000),
+            (datetime.date(2027, 1, 1), 100_000),
+        ],
+    )
+    async def test_the_limit_rises_for_the_last_day_only(
+        self, db, settings, ctx, monkeypatch, day, limit
+    ):
+        monkeypatch.setattr(Gambling, "today", lambda _self: day)
+        cog = Gambling(FakeBot(db, settings))
+        await db.add_wallet(ALICE, 10_000_000)
+
+        with pytest.raises(BetTooLargeError) as caught:
+            await cog.coinflip.callback(cog, ctx, "heads", limit + 1)
+        assert caught.value.limit == limit
+        assert (await db.get_account(ALICE)).wallet == 10_000_000
+
+        await cog.coinflip.callback(cog, ctx, "heads", limit)
+        assert (await db.get_account(ALICE)).wallet in {10_000_000 - limit, 10_000_000 + limit}
+
+    def test_the_last_day_never_lowers_a_higher_limit(self):
+        assert economy.table_limit(5_000_000, datetime.date(2026, 12, 31)) == 5_000_000
 
 
 class TestSharedRateLimit:

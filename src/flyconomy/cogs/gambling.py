@@ -122,10 +122,11 @@ class Gambling(BaseCog, name="Casino"):
             bet: The proposed stake.
 
         Raises:
-            BetTooLargeError: If the stake exceeds the configured table limit.
+            BetTooLargeError: If the stake exceeds today's table limit.
         """
-        if bet > self.settings.max_bet:
-            raise BetTooLargeError(bet, self.settings.max_bet)
+        limit = self.table_limit
+        if bet > limit:
+            raise BetTooLargeError(bet, limit)
 
     async def _stake(self, user_id: int, bet: int) -> float | None:
         """Check the table limit, then debit the stake.
