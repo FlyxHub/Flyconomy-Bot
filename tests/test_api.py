@@ -203,7 +203,17 @@ class TestApi:
         assert "/api/overview" in await served.text()
 
     @pytest.mark.parametrize(
-        "path", ["/flyxcoin", "/economy", "/hall", "/profile", "/profile/5", "/play", "/play/mines"]
+        "path",
+        [
+            "/flyxcoin",
+            "/economy",
+            "/hall",
+            "/shop",
+            "/profile",
+            "/profile/5",
+            "/play",
+            "/play/mines",
+        ],
     )
     async def test_every_address_serves_the_page(self, client, path):
         assert (await client.get(path)).content_type == "text/html"
@@ -1283,6 +1293,20 @@ class TestActions:
         after = await db.get_account(MEMBER)
         assert (after.miner, after.security) == (1, 1)
         assert after.bank == bank - economy.UPGRADE_COST[0] - economy.SECURITY_COST[0]
+
+    async def test_the_shop_quotes_what_each_level_really_costs(self, member, cogs, db):
+        rules = (await (await member.get("/api/casino")).json())["rules"]
+        await db.add_bank(MEMBER, 5_000_000)
+
+        for action, tiers in (("miner", rules["miners"]), ("security", rules["security"][1:])):
+            for tier in tiers:
+                before = (await db.get_account(MEMBER)).bank
+                me = (await (await self.act(member, action)).json())["me"]
+                assert before - me["account"]["bank"] == tier["cost"]
+                assert me["account"][action] == tier["level"]
+                chance = me["mine_chance"] if action == "miner" else me["account"]["rob_chance"]
+                assert chance == tier["chance"]
+            assert (await self.act(member, action)).status == 400  # Nothing past the top.
 
     async def test_only_an_earned_title_can_be_worn(self, member, cogs, db):
         assert (await self.act(member, "title", title="first_bet")).status == 400

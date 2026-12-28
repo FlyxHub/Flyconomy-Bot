@@ -504,6 +504,37 @@ PAGES.hall = {
 };
 const podium = rows => html`<div class="podium">${[[1, "second", "2nd"], [0, "first", "1st"], [2, "third", "3rd"]].map(([i, kind, place]) => rows[i] ? html`<a class="${kind}" href="/profile/${rows[i].id}" style="order: ${{ 0: 2, 1: 1, 2: 3 }[i]}">${avatar(rows[i].id, rows[i].name, i ? "" : "big")}<span class="place">${place}</span><b>${nameOf(rows[i].id, rows[i].name)}</b><span>${short(rows[i].amount)}</span></a>` : html`<span></span>`)}</div>`;
 
+// -------------------------------------------------------------------- shop
+const LOOT = 100000; // The wallet the robbery examples are worked out on.
+PAGES.shop = {
+  title: "Shop",
+  mount(main) {
+    put(main, html`<h1>Shop</h1><p style="margin-top: 8px; max-width: 60ch">Upgrades are paid for from your bank, bought one level at a time, and last until the season ends.</p><div id="notice"></div><div id="shop"></div>`);
+  },
+  draw() {
+    const a = me().account, { miners, security } = S.rules, coin = chance => chance / 100 * price();
+    put($("notice"), eventNotice());
+    put($("shop"), html`${a ? "" : html`<section class="panel"><div class="head"><p>You need an account before you can buy anything.</p><button class="primary" data-act="open">Open an account</button></div></section>`}
+      ${shelf("miner", "Miner", "--blue", miners, "Mine once an hour, from Home or with /mine in Discord. A better miner finds a coin more often.", "chance of a coin",
+        (t, below) => `About ${money(coin(t.chance))} each time you mine.${t.level > (a?.miner ?? 0) ? ` Pays for itself after ${plural(Math.ceil(t.cost / coin(t.chance - (below?.chance ?? 0))), "hour")} of mining.` : ""}`)}
+      ${shelf("security", "Wallet security", "--red", security, `Makes a robbery against you less likely to work. It never pays anything back. The examples assume ${money(LOOT)} in your wallet. Money in the bank can't be robbed at all.`, "of robberies work",
+        t => `Each attempt costs you ${money(t.chance / 100 * LOOT / 2)} on average.`)}`);
+  },
+  aside(node) {
+    const a = me().account;
+    put(node, html`${a ? html`<section class="pad"><h2 style="padding: 0 0 6px">Your money</h2><div class="kv">Bank<b>${money(a.bank)}</b></div><div class="kv line">Wallet<b>${money(a.wallet)}</b></div><button class="wide" data-cash="deposit" style="margin-top: 8px">Deposit</button></section>` : ""}<section>${around()}</section>`);
+  },
+};
+function shelf(what, name, colour, tiers, about, unit, worth) {
+  const a = me().account, have = a?.[what] ?? 0, most = Math.max(...tiers.map(t => t.chance));
+  const left = tiers.reduce((sum, t) => sum + (t.level > have ? t.cost : 0), 0);
+  // The key names the level, so a held Enter cannot run on and buy the next.
+  const deal = t => t.level === have ? html`<b>Your level</b>` : t.level < have ? t.level ? "Owned" : "" : t.level > have + 1 || !a ? money(t.cost)
+    : html`<button class="primary" data-act="${what}" data-k="${what}${t.level}" ${new Markup(a.bank < t.cost ? "disabled" : "")}>Buy for ${money(t.cost)}</button>${a.bank < t.cost ? html`<small>${money(t.cost - a.bank)} short</small>` : ""}`;
+  return html`<section class="panel"><div class="head"><h2>${name}</h2><span>${left ? `${money(left)} to max out` : "Maxed out"}</span></div><p style="max-width: 64ch">${about}</p>
+    <ol class="tiers" style="--c: var(${colour})">${tiers.map((t, i) => html`<li class="${t.level === have ? "me" : t.level > have ? "ahead" : ""}"><b>${t.level ? `Level ${t.level}` : "None"}</b><div><span><b>${t.chance}%</b> ${unit}</span><div class="meter"><i style="width: ${t.chance / most * 100}%"></i></div><small>${worth(t, tiers[i - 1])}</small></div><div class="deal">${deal(t)}</div></li>`)}</ol></section>`;
+}
+
 // ----------------------------------------------------------------- profile
 let profile = null;
 PAGES.profile = {
@@ -533,10 +564,8 @@ PAGES.profile = {
     put($("who"), html`<div class="head"><div class="who">${avatar(id, p.name, "big")}<span><h1>${p.name}</h1><p>${p.title ?? (a ? "No title" : "")}</p></span></div>
         ${p.own && p.titles.length ? html`<label class="field">Title <select id="title" data-k="title"><option value="">None</option>${p.titles.map(t => html`<option value="${t.key}" ${new Markup(p.title === t.name ? "selected" : "")}>${t.name}</option>`)}</select></label>` : ""}</div>
       ${a ? html`<div class="stats section"><div>Net worth<b>${money(a.wallet + a.bank + a.crypto * price())}</b></div><div>Rank<b>${a.rank} of ${a.accounts}</b></div><div>Wallet<b>${money(a.wallet)}</b></div><div>Bank<b>${money(a.bank)}</b></div><div>Flyxcoin<b>${whole(a.crypto)}</b></div></div>` : html`<p class="section">${p.own ? "You have no account yet. Open one on Home." : ""}</p>`}
-      ${p.own && a ? html`<section class="section"><h2>Upgrades</h2>
-        <div class="upgrade"><div><h3>Miner, level ${a.miner}</h3><p>${a.miner ? `${me().mine_chance}% chance of a coin each hour.` : "Digs for Flyxcoin once an hour."}</p></div>${me().miner_cost === null ? html`<b>As good as it gets</b>` : html`<button data-act="miner" data-k="miner">Upgrade for ${money(me().miner_cost)}</button>`}</div>
-        <div class="upgrade"><div><h3>Wallet security, level ${a.security}</h3><p>A robbery against you works ${a.rob_chance}% of the time.</p></div>${me().security_cost === null ? html`<b>As good as it gets</b>` : html`<button data-act="security" data-k="security">Upgrade for ${money(me().security_cost)}</button>`}</div></section>`
-        : a ? html`<div class="stats"><div>Miner<b>Level ${a.miner}</b></div><div>Wallet security<b>Level ${a.security}</b></div><div>Robberies work<b>${a.rob_chance}%</b></div></div>` : ""}
+      ${a ? html`<div class="stats"><div>Miner<b>Level ${a.miner}</b></div><div>Wallet security<b>Level ${a.security}</b></div><div>Robberies work<b>${a.rob_chance}%</b></div></div>` : ""}
+      ${p.own && a ? html`<a class="button" href="/shop">Upgrade in the shop</a>` : ""}
       ${p.trophies.length ? html`<section class="section"><h2>Trophies</h2><div class="badges">${p.trophies.map(t => html`<div class="badge"><span aria-hidden="true">${t.emoji}</span><h3>${t.name}</h3><p>${money(t.net_worth)}, of ${plural(t.accounts, "member")}</p></div>`)}</div></section>` : ""}
       ${p.career ? html`<section class="section"><h2>Career</h2><div class="stats"><div>Bets settled<b>${whole(p.career.plays)}</b></div><div>Total staked<b>${money(p.career.wagered)}</b></div><div>Best multiple<b>${p.career.best_multiple}x</b></div><div>Best single profit<b>${money(p.career.best_profit)}</b></div><div>Robberies<b>${whole(p.career.robberies)}</b></div></div></section>` : ""}
       <section class="section"><h2>Badges, ${p.own ? `${earned.length} of ${p.achievements.length}` : earned.length}</h2>${earned.length ? "" : html`<p class="empty" style="margin-bottom: 14px">None yet.</p>`}<div class="badges">${[...earned.sort((x, y) => x.held_by - y.held_by), ...ahead.sort((x, y) => (x.secret ?? false) - (y.secret ?? false) || y.progress / y.goal - x.progress / x.goal)].map(badge)}</div></section>`);
@@ -616,7 +645,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { document.b
 function drawFrame() {
   const day = S.overview.day.open, moved = (price() - day) / day * 100, a = me().account;
   const here = location.pathname, link = (to, name, side = "", colour = null) => html`<a href="${to}" data-k="${to}" ${new Markup(here === to || (to === "/" && page === "home") || (page === "play" && to === `/play/${param}`) ? 'aria-current="page"' : "")}>${colour ? html`<i style="--c: var(${colour})"></i>` : ""}${name}<span>${side}</span></a>`;
-  put($("links"), html`${link("/", "Home")}${link("/flyxcoin", "Flyxcoin", html`<span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy")}${link("/hall", "Hall of Fame")}<hr>${Object.entries(GAMES).map(([key, g]) => link(`/play/${key}`, g.name, g.side?.() ?? "", g.colour))}`);
+  put($("links"), html`${link("/", "Home")}${link("/flyxcoin", "Flyxcoin", html`<span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy")}${link("/shop", "Shop")}${link("/hall", "Hall of Fame")}<hr>${Object.entries(GAMES).map(([key, g]) => link(`/play/${key}`, g.name, g.side?.() ?? "", g.colour))}`);
   put($("card"), html`<a class="card" href="/profile"><span class="who">${avatar(me().id, me().name)}<span><b>${me().name}</b><small>${me().title ?? "Your profile"}</small></span></span>${a ? html`<span class="kv">Wallet<b>${money(a.wallet)}</b></span><span class="kv">Bank<b>${money(a.bank)}</b></span>` : ""}</a>`);
   $("bar-wallet").textContent = a ? money(a.wallet) : "";
 }

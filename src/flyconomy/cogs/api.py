@@ -94,6 +94,7 @@ SITE_PATHS: Final = (
     "/flyxcoin",
     "/economy",
     "/hall",
+    "/shop",
     "/profile",
     "/profile/{id}",
     "/play",
@@ -1565,6 +1566,15 @@ CASINO_RULES: Final = {
     "heist_routes": heist.ROUTES,
     "heist_crew": heist.MAX_CREW,
     "tournament_fee": tournament.ENTRY_FEE,
+    # Every level the shop sells, and what it costs to reach from the one below.
+    "miners": [
+        {"level": level, "chance": chance, "cost": economy.upgrade_cost(level - 1)}
+        for level, chance in economy.MINE_CHANCE_PERCENT.items()
+    ],
+    "security": [
+        {"level": level, "chance": chance, "cost": economy.security_cost(level - 1)}
+        for level, chance in economy.ROB_SUCCESS_PERCENT.items()
+    ],
 }
 
 
