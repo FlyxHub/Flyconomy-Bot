@@ -6,9 +6,13 @@ const $ = id => document.getElementById(id);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ms = n => REDUCED ? 1 : n;
 const sleep = n => new Promise(done => setTimeout(done, n));
-const whole = n => Math.round(n).toLocaleString("en-US");
+// A season ends in the billions. Numbers are exact up to a trillion, `short` where
+// there is no room for that, and `fit` is both: exact, but short on a phone.
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+const whole = n => Math.abs(n) >= 1e12 ? COMPACT.format(n) : Math.round(n).toLocaleString("en-US");
 const money = n => (n < 0 ? "-$" : "$") + whole(Math.abs(n));
-const short = n => n >= 1e9 ? `$${+(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${+(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `$${+(n / 1e3).toFixed(1)}k` : money(n);
+const short = n => Math.abs(n) >= 1e4 ? (n < 0 ? "-$" : "$") + COMPACT.format(Math.abs(n)) : money(n);
+const fit = n => html`<span class="full">${money(n)}</span><span class="brief">${short(n)}</span>`;
 const plural = (n, one, many = one + "s") => `${whole(n)} ${n === 1 ? one : many}`;
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -63,6 +67,7 @@ function count(id, value, format = money) {
     const t = REDUCED || document.hidden || from === value ? 1 : Math.min(1, Math.max(0, now - start) / time);
     node._shown = t < 1 ? from + (value - from) * (1 - (1 - t) ** 4) : value;
     node.textContent = format(node._shown);
+    node.style.setProperty("--n", node.textContent.length);
     if (t < 1) requestAnimationFrame(step);
   };
   step(start);
@@ -473,8 +478,8 @@ PAGES.economy = {
   mount(main) {
     hero("Economy", "Every dollar and coin on the server.");
     put(main, html`<div id="notice"></div>${rangeBox}
-      <section class="panel"><div class="head"><div><h2>All money</h2><p id="supply-change"></p></div><b class="big" id="supply-total" style="font-size: 32px"></b></div><div class="legend" id="supply-legend"></div><div class="chart" id="supply-chart"></div><details><summary>Show as a table</summary><div class="scroll" id="supply-table"></div></details></section>
-      <section class="panel"><div class="head"><div><h2>Richest 10%</h2><p id="share-note"></p></div><b class="big" id="share" style="font-size: 32px"></b></div><div class="chart" id="share-chart"></div></section>
+      <section class="panel"><div class="head"><div><h2>All money</h2><p id="supply-change"></p></div><b class="big sum" id="supply-total"></b></div><div class="legend" id="supply-legend"></div><div class="chart" id="supply-chart"></div><details><summary>Show as a table</summary><div class="scroll" id="supply-table"></div></details></section>
+      <section class="panel"><div class="head"><div><h2>Richest 10%</h2><p id="share-note"></p></div><b class="big sum" id="share"></b></div><div class="chart" id="share-chart"></div></section>
       <section class="panel"><div class="head"><h2>Ranking</h2><div class="tabs" id="boards" role="group" aria-label="Rank by"></div></div><div class="scroll" id="ranking"></div></section>
       <section class="panel" id="tournament"></section>
       <section class="panel" id="bounties"></section>
@@ -501,16 +506,16 @@ PAGES.economy = {
       put($("supply-change"), html`${change(total, sum(rows[0]))} ${rangeWords()}`);
       chart($("supply-chart"), { label: `All money ${rangeWords()}, now ${money(total)}`, height: 240, stacked: true, axis: true, series: PARTS.map(([name, colour, i]) => ({ name, colour, points: rows.map(r => [r[0], r[i]]) })) });
       const few = rows.filter((_, i) => i === rows.length - 1 || i % Math.ceil(rows.length / 10) === 0).reverse();
-      put($("supply-table"), html`<table><tr><th>When</th>${PARTS.map(p => html`<th class="num">${p[0]}</th>`)}<th class="num">Total</th></tr>${few.map((r, i) => html`<tr><td>${i ? when(r[0], S.hours) : "Now"}</td>${PARTS.map(p => html`<td class="num">${money(r[p[2]])}</td>`)}<td class="num"><b>${money(sum(r))}</b></td></tr>`)}</table>`);
+      put($("supply-table"), html`<table><tr><th>When</th>${PARTS.map(p => html`<th class="num">${p[0]}</th>`)}<th class="num">Total</th></tr>${few.map((r, i) => html`<tr><td>${i ? when(r[0], S.hours) : "Now"}</td>${PARTS.map(p => html`<td class="num">${fit(r[p[2]])}</td>`)}<td class="num"><b>${fit(sum(r))}</b></td></tr>`)}</table>`);
       const share = live(body.concentration.map(r => [r[0], r[1]]), e.top_share);
       chart($("share-chart"), { label: `Share held by the richest tenth ${rangeWords()}, now ${e.top_share.toFixed(1)}%`, height: 160, axis: true, format: v => v.toFixed(1) + "%", series: [{ colour: "var(--banks)", points: share }] });
       this.ranking(body);
     });
     const t = o.tournament;
     put($("tournament"), html`<div class="head"><div><h2>Weekly tournament</h2><p>Winner takes ${money(t.winner_takes)}. Stake ${money(t.min_wagered)} over the week to qualify.</p></div>${me().in_tournament ? html`<b>You're in</b>` : html`<button data-act="tournament" data-k="enter">Enter for ${money(S.rules.tournament_fee)}</button>`}</div>
-      ${t.standings.length ? html`<div class="scroll"><table><tr><th>Member</th><th class="num">Staked</th><th class="num">Up or down</th></tr>${t.standings.map(r => html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${memberLink(r)}</td><td class="num">${money(r.wagered)}${r.qualified ? "" : html`<br><small>not qualified yet</small>`}</td><td class="num"><b>${r.net > 0 ? "+" : ""}${money(r.net)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has entered this week.</p>`}
+      ${t.standings.length ? html`<div class="scroll"><table><tr><th>Member</th><th class="num">Staked</th><th class="num">Up or down</th></tr>${t.standings.map(r => html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${memberLink(r)}</td><td class="num">${fit(r.wagered)}${r.qualified ? "" : html`<br><small>not qualified yet</small>`}</td><td class="num"><b>${r.net > 0 ? "+" : ""}${fit(r.net)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has entered this week.</p>`}
       ${t.last ? html`<p style="margin-top: 14px">${t.last.winner ? html`Last week <b>${t.last.winner}</b> took ${money(t.last.paid)}.` : "Nobody qualified last week."}</p>` : ""}`);
-    put($("bounties"), html`<h2>Bounties</h2>${o.bounties.open.length ? html`<p>Rob one of these members and collect what is on them. Post one with <b>/bounty</b> in Discord.</p><div class="scroll"><table>${o.bounties.open.map(r => html`<tr><td>${memberLink(r)}</td><td class="num"><b>${money(r.amount)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has a price on them. Post one with <b>/bounty</b> in Discord.</p>`}`);
+    put($("bounties"), html`<h2>Bounties</h2>${o.bounties.open.length ? html`<p>Rob one of these members and collect what is on them. Post one with <b>/bounty</b> in Discord.</p><div class="scroll"><table>${o.bounties.open.map(r => html`<tr><td>${memberLink(r)}</td><td class="num"><b>${fit(r.amount)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has a price on them. Post one with <b>/bounty</b> in Discord.</p>`}`);
     if (o.viewer.admin) put($("owner"), ownerTools());
   },
   ranking(body) {
@@ -518,7 +523,7 @@ PAGES.economy = {
     const past = new Map(body.members.map(m => [m.id, m.points]));
     put($("ranking"), html`<table><tr><th>Place</th><th>Member</th>${net ? html`<th class="hide-small">${cap(rangeWords())}</th><th class="num hide-small">Change</th>` : ""}<th class="num">${ranked === "crypto" ? "Coins" : "Amount"}</th></tr>${rows.map((r, i) => {
       const points = past.get(r.id), line = points && live(points, r.amount);
-      return html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${i + 1}</td><td>${memberLink(r)}</td>${net ? html`<td class="hide-small">${line ? spark(line) : ""}</td><td class="num hide-small">${line ? delta(r.amount - line[0][1]) : ""}</td>` : ""}<td class="num"><b>${ranked === "crypto" ? whole(r.amount) : money(r.amount)}</b></td></tr>`;
+      return html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${i + 1}</td><td>${memberLink(r)}</td>${net ? html`<td class="hide-small">${line ? spark(line) : ""}</td><td class="num hide-small">${line ? delta(r.amount - line[0][1]) : ""}</td>` : ""}<td class="num"><b>${ranked === "crypto" ? whole(r.amount) : fit(r.amount)}</b></td></tr>`;
     })}</table>`);
   },
   aside(node) {
@@ -588,7 +593,7 @@ PAGES.hall = {
     const shown = hall.find(s => s.year === season);
     if (!shown) return put($("hall"), html`<section class="panel"><h2>No season has closed yet</h2><p>This one is still being played. Here is who would win it today.</p></section>${podium(S.overview.leaderboards.net_worth)}`);
     put($("hall"), html`<div class="tabs" style="margin-top: 18px" role="group" aria-label="Season">${hall.map(s => html`<button data-season="${s.year}" data-k="s${s.year}" aria-pressed="${s.year === season}">${s.year}</button>`)}</div>
-      ${podium(shown.standings)}${shown.standings.length > 3 ? html`<section class="panel"><div class="scroll"><table>${shown.standings.slice(3).map((r, i) => html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${i + 4}</td><td>${memberLink(r)}</td><td class="num"><b>${money(r.amount)}</b></td></tr>`)}</table></div></section>` : ""}`);
+      ${podium(shown.standings)}${shown.standings.length > 3 ? html`<section class="panel"><div class="scroll"><table>${shown.standings.slice(3).map((r, i) => html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${i + 4}</td><td>${memberLink(r)}</td><td class="num"><b>${fit(r.amount)}</b></td></tr>`)}</table></div></section>` : ""}`);
   },
   aside(node) {
     put(node, html`<section><h2>This season so far</h2>${people(S.overview.leaderboards.net_worth.slice(0, 10).map(r => person(r.id, r.name, S.overview.titles[r.id] ?? "", short(r.amount))))}</section>`);
@@ -750,8 +755,8 @@ function drawFrame() {
   const link = (to, name, on, side = "") => html`<a href="${to}" data-k="${to}" ${new Markup(on ? 'aria-current="page"' : "")}>${name}${side}</a>`;
   const waiting = Object.keys(GAMES).filter(playingNow).length;
   put($("links"), html`${link("/", "Home", page === "home")}${link("/play", "Games", page === "games" || page === "play", waiting ? html` <span class="live">Your turn</span>` : "")}${link("/flyxcoin", "Flyxcoin", page === "flyxcoin", html` <span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy", page === "economy")}${link("/shop", "Shop", page === "shop")}${link("/hall", "Hall of Fame", page === "hall")}`);
-  put($("card"), html`${a ? html`<span class="purse"><small>Wallet</small><b id="purse"></b></span><button data-cash="deposit" data-k="bar-deposit">Deposit</button>` : ""}<a class="face-link" href="/profile" data-k="me" aria-label="Your profile, ${me().name}" title="${me().name}">${avatar(me().id, me().name)}</a>`);
-  if (a) count("purse", a.wallet);
+  put($("card"), html`${a ? html`<span class="purse"><small>Wallet</small><b class="full" id="purse"></b><b class="brief" id="purse-short"></b></span><button data-cash="deposit" data-k="bar-deposit">Deposit</button>` : ""}<a class="face-link" href="/profile" data-k="me" aria-label="Your profile, ${me().name}" title="${me().name}">${avatar(me().id, me().name)}</a>`);
+  if (a) { count("purse", a.wallet); count("purse-short", a.wallet, short); }
   CITY.people(S.overview.leaderboards.net_worth, me().id);
 }
 

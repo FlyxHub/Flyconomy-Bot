@@ -109,7 +109,9 @@ the pause, and leaving jumps to the same frame in the other half, because a brow
 video backwards. The cut-outs are stills. The winged F on the coin, the chips and the trophy is traced from the server's logo.
 `site_file` answers `Range` requests because Safari plays no video without them. Gold is
 kept for the viewer, their money, and the one thing on a page to press; green and red mean only
-money. The city is the leaderboard drawn in WebGL2: one tower per member, as tall as their net
+money. A season ends in the billions, so no number may assume its width: `money` is exact up to a
+trillion, `fit` is exact but short on a phone (tables, the header), `count` sets the `--n` that
+shrinks a headline figure to its box, and in a table the name gives way, never the amount. The city is the leaderboard drawn in WebGL2: one tower per member, as tall as their net
 worth, gold for the viewer, and nothing in it comes from anything but the overview, so it cannot
 show a member more than the leaderboard does. It stops drawing when it is off screen or the tab is
 hidden, halves its frame rate when only the water is moving, and is a single still under reduced
