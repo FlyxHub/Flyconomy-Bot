@@ -632,10 +632,18 @@ class Api(BaseCog, name="Api"):
         return body
 
     async def _next_badge(self, user_id: int) -> dict[str, object] | None:
-        """The badge a member is closest to, leaving out the secret ones."""
+        """The badge a member is closest to, leaving out the secret ones.
+
+        One already reached is left out too: it is awarded by whatever the
+        member does next, so there is nothing left to work toward.
+        """
         values = await self.db.achievement_values(user_id) or {}
         held = await self.db.earned_achievements(user_id)
-        ahead = [a for a in achievements.ALL if a.key not in held and not a.secret]
+        ahead = [
+            a
+            for a in achievements.ALL
+            if a.key not in held and not a.secret and values.get(a.stat, 0) < a.goal
+        ]
         if not ahead:
             return None
         best = max(ahead, key=lambda a: values.get(a.stat, 0) / a.goal)

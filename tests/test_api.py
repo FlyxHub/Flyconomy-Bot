@@ -1336,6 +1336,12 @@ class TestTheMembersView:
         assert me["miner_cost"] == economy.UPGRADE_COST[0]
         assert me["next_badge"]["progress"] < me["next_badge"]["goal"]
 
+    async def test_a_badge_already_reached_is_not_the_next_one(self, client, db: Database) -> None:
+        # Rich enough for Millionaire, but nothing has awarded it yet.
+        await db.add_bank(OWNER, 5_000_000)
+        badge = (await (await client.get("/api/overview")).json())["me"]["next_badge"]
+        assert badge["progress"] < badge["goal"]
+
     async def test_the_feed_says_who_did_what(self, member, db):
         await db.add_wallet(ALICE, 5_000)
         await db.steal(MEMBER, ALICE, 1_000)
