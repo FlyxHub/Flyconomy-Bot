@@ -27,7 +27,14 @@ from flyconomy import (
     tournament,
 )
 from flyconomy.cogs.admin import steer_market
-from flyconomy.cogs.api import SESSION_COOKIE, SITE_PICTURES, Api, is_local_host, top_share
+from flyconomy.cogs.api import (
+    SESSION_COOKIE,
+    SITE_CLIPS,
+    SITE_PICTURES,
+    Api,
+    is_local_host,
+    top_share,
+)
 from flyconomy.cogs.economy import Economy
 from flyconomy.cogs.events import Events
 from flyconomy.cogs.gambling import Gambling
@@ -226,6 +233,27 @@ class TestApi:
             served = await client.get(f"/site/{name}.webp")
             assert served.headers["Content-Type"] == "image/webp"
             assert (await served.read())[8:12] == b"WEBP"
+        assert set(games) <= set(SITE_CLIPS)
+
+    async def test_a_clip_can_be_asked_for_in_pieces(self, client):
+        whole = await (await client.get("/site/heist.mp4")).read()
+        assert whole[4:8] == b"ftyp"
+
+        for asked, piece in (
+            ("bytes=0-1", whole[:2]),
+            ("bytes=9-", whole[9:]),
+            ("bytes=-5", whole[-5:]),
+        ):
+            served = await client.get("/site/heist.mp4", headers={"Range": asked})
+            start = len(whole) - 5 if asked == "bytes=-5" else int(asked[6])
+            assert served.status == 206
+            assert (
+                served.headers["Content-Range"]
+                == f"bytes {start}-{start + len(piece) - 1}/{len(whole)}"
+            )
+            assert await served.read() == piece
+        for asked in (f"bytes={len(whole)}-", "bytes=nonsense"):
+            assert (await client.get("/site/heist.mp4", headers={"Range": asked})).status == 416
 
     async def test_only_the_sites_own_files_are_served(self, client):
         assert (await client.get("/site/index.html")).status == 404

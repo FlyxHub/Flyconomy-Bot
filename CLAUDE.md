@@ -101,8 +101,12 @@ port and one origin, switched on by `dashboard_enabled`. It is one page: every a
 `SITE_PATHS` answers with `index.html`, and `app.js` works out what to draw from the path. `app.js`
 holds the frame and every page that is not a game, `games.js` the games, and `city.js` the skyline
 behind every page. No build step. The files are served as immutable under a hash of their
-contents, so a new one goes in `SITE_FILES` or it is a 404. The pictures are stills rendered by
-`art/studio.py` in Blender, all under the city's own light: violet, with one gold lamp. Gold is
+contents, so a new one goes in `SITE_FILES` or it is a 404. The pictures are rendered by
+`art/studio.py` in Blender, all under the city's own light: violet, with one gold lamp. Each game
+and section has a still and a short clip that starts and ends on it, so pointing at a picture (or
+scrolling it to the middle of a phone) can set it moving and let it settle without a jump; the
+cut-outs are stills. The winged F on the coin, the chips and the trophy is traced from the server's logo.
+`site_file` answers `Range` requests because Safari plays no video without them. Gold is
 kept for the viewer, their money, and the one thing on a page to press; green and red mean only
 money. The city is the leaderboard drawn in WebGL2: one tower per member, as tall as their net
 worth, gold for the viewer, and nothing in it comes from anything but the overview, so it cannot
@@ -110,7 +114,7 @@ show a member more than the leaderboard does. It stops drawing when it is off sc
 hidden, halves its frame rate when only the water is moving, and is a single still under reduced
 motion, which every other animation here honours too. A win's light goes out only after `finish`
 or `settle` has shown the result. A new game needs a scene there and its
-name in `SITE_PICTURES`; `test_every_game_has_a_picture` fails without one. Names come from Discord, so markup is only
+name in `SITE_CLIPS`; `test_every_game_has_a_picture` fails without one. Names come from Discord, so markup is only
 ever built through the escaping ``html`` template there. It is in the bot's process because the
 database is: SQLite must not be shared over a network or opened by a second writer. Visitors
 **sign in with Discord** (OAuth2, `identify` scope; the `guard` middleware in `make_app`), and

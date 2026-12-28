@@ -33,8 +33,14 @@ function put(node, content) {
   const text = markup(content);
   if (!node || node._drawn === text) return;
   const held = node.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  const rolling = [...node.querySelectorAll(".shot:has(video)")];
   const was = new Map(REDUCED ? [] : [...node.querySelectorAll("[data-f]")].map(n => [n.dataset.f, n.offsetTop]));
   node.innerHTML = node._drawn = text;
+  // A picture that was moving carries on, rather than starting over.
+  for (const shot of rolling) {
+    const now = node.querySelector(`.shot[data-shot="${shot.dataset.shot}"]`);
+    if (now) { now.replaceWith(shot); shot.lastChild.play().catch(() => {}); }
+  }
   // A list keeps its rows: one that moved slides there, and a new one drops in.
   if (was.size) for (const n of node.querySelectorAll("[data-f]")) {
     const top = was.get(n.dataset.f), by = top === undefined ? -20 : top - n.offsetTop;
@@ -166,6 +172,7 @@ document.addEventListener("click", async e => {
   const button = e.target.closest("[data-act]");
   if (!button || button.disabled) return;
   button.disabled = true;
+  roll(shotIn(button), POINTS);
   try { await act(button.dataset.act); }
   catch (error) { toast(error.message); }
   finally { button.disabled = false; draw(); }
@@ -185,12 +192,47 @@ async function act(action, more = {}) {
 const COLOURS = ["--brass", "--clay", "--slate", "--moss", "--bone"];
 const colourOf = id => COLOURS[[...String(id)].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 997, 7) % COLOURS.length];
 const avatar = (id, name, big = "") => html`<i class="avatar ${big}" style="--c: var(${colourOf(id)})" aria-hidden="true">${[...String(name)][0]?.toUpperCase() ?? "?"}</i>`;
-// The pictures are rendered stills, one per game and section, plus a few
-// cut-outs the games play with. They are decoration: the words are beside them.
+// The pictures are rendered: a still and a clip for each game and section, plus
+// a few cut-outs the games play with. They are decoration: the words are beside them.
 const VERSION = new URL(document.currentScript.src).search;
 const picture = name => `/site/${name}.webp${VERSION}`;
-const shot = name => html`<img class="shot" src="${picture(name)}" alt="" width="1200" height="750" decoding="async">`;
+const shot = name => html`<figure class="shot" data-shot="${name}" aria-hidden="true"><img src="${picture(name)}" alt="" width="1200" height="750" decoding="async"></figure>`;
 const poster = (to, name, title, sub, live = false, wide = false) => html`<a class="poster ${wide ? "wide-one" : ""}" href="${to}" data-k="poster${to}">${shot(name)}<span><b>${title}</b><small class="${live ? "live" : ""}">${sub}</small></span></a>`;
+// A clip starts and ends on its still, so one that is let go of plays out and is
+// then taken away without a jump.
+function roll(shot, loop) {
+  if (REDUCED || navigator.connection?.saveData || !shot) return;
+  let video = shot.querySelector("video");
+  if (!video) {
+    video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, src: picture(shot.dataset.shot).replace(".webp", ".mp4") });
+    video.onplaying = () => video.classList.add("on");
+    video.onerror = () => video.remove();
+    video.onended = () => { video.classList.remove("on"); setTimeout(() => video.ended && video.remove(), 300); };
+    shot.append(video);
+  }
+  video.loop = loop;
+  video.play().catch(() => {});
+}
+const POINTS = matchMedia("(hover: hover)").matches;
+const FRAMED = ".poster, .offer, .banner";
+const shotIn = target => target.closest?.(FRAMED)?.querySelector(".shot");
+if (POINTS) {
+  document.addEventListener("pointerover", e => roll(shotIn(e.target), true));
+  document.addEventListener("pointerout", e => { if (!e.target.closest?.(FRAMED)?.contains(e.relatedTarget)) rest(shotIn(e.target)); });
+} else {
+  // Nothing to point with, so the picture nearest the middle of the screen plays once.
+  let middle = null, waiting = 0;
+  const look = () => {
+    const far = shot => { const r = shot.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2); };
+    const next = [...document.querySelectorAll(".shot")].filter(shot => far(shot) < innerHeight / 3).sort((a, b) => far(a) - far(b))[0];
+    if (next?.dataset.shot !== middle) roll(next, false);
+    middle = next?.dataset.shot ?? null;
+  };
+  addEventListener("scroll", () => { clearTimeout(waiting); waiting = setTimeout(look, 180); }, { passive: true });
+}
+document.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) roll(shotIn(e.target), true); });
+document.addEventListener("focusout", e => rest(shotIn(e.target)));
+function rest(shot) { const video = shot?.querySelector("video"); if (video) video.loop = false; }
 // The top of a page, in the sky: its name, a line about it, and whatever goes opposite.
 const hero = (title, about = "", side = "") => put($("hero"), html`<div class="hero"><div><h1>${title}</h1><p id="odds">${about}</p></div>${side}</div>`);
 const isMe = id => id === me().id;

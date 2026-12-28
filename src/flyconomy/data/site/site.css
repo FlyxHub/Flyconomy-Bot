@@ -180,12 +180,15 @@ aside h2 { padding-bottom: 12px; font-size: 16px; }
 
 /* -------------------------------------------------------------- pictures
    Every one is lit like the city: violet, with one gold lamp. Pointing at
-   something that can be opened brings it closer. */
-.shot { width: 100%; height: 100%; object-fit: cover; background: var(--black); }
+   one sets it moving: a clip fades in over the still it starts from. */
+.shot { position: relative; width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--black); }
+.shot > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.shot video { opacity: 0; transition: opacity .2s; }
+.shot video.on { opacity: 1; }
 .poster { position: relative; display: block; min-width: 0; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; background: var(--black); color: #d3c8ef; text-decoration: none; transition: scale .35s var(--spring); }
 .poster:active { scale: .98; }
 .poster .shot { filter: brightness(.94); transition: scale .9s var(--ease), filter .5s; }
-.poster:hover .shot, .poster:focus-visible .shot { scale: 1.07; filter: brightness(1.18); }
+.poster:hover .shot, .poster:focus-visible .shot { scale: 1.04; filter: brightness(1.1); }
 .poster > span { position: absolute; inset: auto 0 0; display: grid; gap: 2px; padding: 52px 18px 15px; background: linear-gradient(transparent, rgba(16, 8, 40, .9) 66%); }
 .poster b { font-size: 18px; letter-spacing: -.025em; line-height: 1.2; }
 .wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -451,7 +454,7 @@ dialog .field, dialog #cashier-from, dialog .row { margin-top: 14px; }
   .wide-one b { font-size: 22px; }
   .wide-one small { font-size: 14px; }
   .banner { flex-direction: column; align-items: stretch; min-height: 0; }
-  .banner .shot { position: static; width: 100%; height: 190px; mask-image: linear-gradient(#000 70%, transparent); }
+  .banner .shot { position: relative; width: 100%; height: 190px; mask-image: linear-gradient(#000 70%, transparent); }
   .banner > div { max-width: none; padding: 4px 18px 22px; }
   #top { padding: 10px 16px; text-align: left; }
   .duo { grid-template-columns: 1fr; }

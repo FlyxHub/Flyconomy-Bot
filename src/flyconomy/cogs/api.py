@@ -78,12 +78,15 @@ PORT: Final = 8765
 #: The website, shipped as package data beside the member guide.
 SITE_DIR: Final = "data/site"
 
-#: The rendered stills: one per game and section, then the cut-outs the games
-#: play with.
-SITE_PICTURES: Final = (
+#: What there is a rendered still and a clip of: every game, and some sections.
+SITE_CLIPS: Final = (
     *("derby", "heist", "blackjack", "mines", "crash", "roulette", "slots", "jackpot"),
     *("war", "coinflip", "dice", "rps", "lottery", "tictactoe"),
     *("flyxcoin", "miner", "security", "hall"),
+)
+#: Every still: those, then the cut-outs the games play with.
+SITE_PICTURES: Final = (
+    *SITE_CLIPS,
     *("rocket", "mine", "heads", "tails", "rock", "paper", "scissors"),
 )
 
@@ -95,6 +98,7 @@ SITE_FILES: Final = {
     "games.js": "text/javascript",
     "icon.svg": "image/svg+xml",
     **{f"{name}.webp": "image/webp" for name in SITE_PICTURES},
+    **{f"{name}.mp4": "video/mp4" for name in SITE_CLIPS},
 }
 
 #: Every address the page answers at. It reads the address itself, so they all
@@ -253,11 +257,24 @@ class Api(BaseCog, name="Api"):
             name = request.match_info["name"]
             if name not in files:
                 raise web.HTTPNotFound
+            body, status = files[name], 200
+            headers = {"Cache-Control": "private, max-age=31536000, immutable"}
+            if "Range" in request.headers:
+                # Safari plays no video it cannot ask for in pieces.
+                try:
+                    start, stop, _ = request.http_range.indices(len(body))
+                except ValueError:
+                    start = stop = 0
+                if start >= stop:
+                    raise web.HTTPRequestRangeNotSatisfiable
+                headers["Content-Range"] = f"bytes {start}-{stop - 1}/{len(body)}"
+                body, status = body[start:stop], 206
             return web.Response(
-                body=files[name],
+                status=status,
+                body=body,
                 content_type=SITE_FILES[name],
-                charset=None if name.endswith(".webp") else "utf-8",
-                headers={"Cache-Control": "private, max-age=31536000, immutable"},
+                charset=None if name.endswith((".webp", ".mp4")) else "utf-8",
+                headers=headers,
             )
 
         public_host = urlsplit(self.settings.dashboard_url).netloc.lower()
