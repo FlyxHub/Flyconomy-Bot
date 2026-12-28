@@ -56,8 +56,9 @@ packages = ["src/flyconomy"]
 line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
-# Blender runs this one, with its own Python and its own way of doing things.
-extend-exclude = ["art"]
+# Blender runs art/, with its own Python and its own way of doing things.
+# .claude/ is local tooling that is never committed.
+extend-exclude = ["art", ".claude"]
 
 [tool.ruff.lint]
 select = [

@@ -165,7 +165,7 @@ aside h2 { padding-bottom: 12px; font-size: 16px; }
 /* A game's own is short, so the bet stays on the first screen. */
 .slim .banner { min-height: 164px; }
 .slim .banner .shot { width: 38%; }
-.slim .banner > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 32px; align-items: center; width: 100%; max-width: 68%; padding: 22px 26px; }
+.slim .banner > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 32px; align-items: center; width: 100%; max-width: 62%; padding: 22px 26px; }
 .slim .banner h1 { font-size: 32px; }
 .slim .banner p { grid-column: 1; margin-top: 8px; }
 #top { grid-area: 1 / 2 / span 2; }
@@ -201,7 +201,7 @@ aside h2 { padding-bottom: 12px; font-size: 16px; }
 .lane { display: grid; grid-template-columns: 150px minmax(0, 1fr) 62px; gap: 14px; align-items: center; width: 100%; min-height: 44px; padding: 0 8px; margin: 0 -8px; }
 .lane .track { position: relative; height: 26px; border-radius: 4px; background: var(--raised); }
 .lane .run { height: 100%; min-width: 4px; border-radius: 4px; background: var(--bar); transition: width 1s linear; }
-.lane .tag { position: absolute; top: 2px; left: 8px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--strong); transition: left 1s linear; }
+.lane .tag { position: absolute; top: 0; right: 8px; left: 8px; line-height: 26px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--strong); transition: left 1s linear; }
 .lane.mine .run { background: var(--strong); }
 .lane.mine > span:first-child, .lane.won > span:first-child { color: var(--strong); font-weight: 600; }
 .lane.won .run { background: var(--up); }
@@ -397,7 +397,8 @@ dialog .field, dialog #cashier-from, dialog .row { margin-top: 14px; }
   .banner > div { max-width: none; padding: 4px 18px 22px; }
   .banner h1, .slim .banner h1 { font-size: 30px; }
   .slim .banner .shot { width: 100%; height: 130px; }
-  .slim .banner > div { max-width: none; padding: 0 18px 18px; }
+  .slim .banner > div { display: block; max-width: none; padding: 0 18px 18px; }
+  #top { margin-top: 12px; }
   .duo { grid-template-columns: 1fr; }
   .offer { grid-template-columns: 34% minmax(0, 1fr); }
   .offer > div { padding: 14px 16px; }
