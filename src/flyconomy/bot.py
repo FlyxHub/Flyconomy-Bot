@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import datetime
 import logging
+import random
 import time
 from dataclasses import dataclass
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
 
-from flyconomy import __version__, embeds
+from flyconomy import __version__, economy, embeds
 from flyconomy.config import Settings
-from flyconomy.database import Database
+from flyconomy.database import Database, PendingClose
 from flyconomy.errors import (
     BetTooLargeError,
     DailyBuyLimitError,
@@ -45,6 +47,10 @@ EXTENSIONS: Final[tuple[str, ...]] = (
 #: in normal operation that it shouldn't fire on a healthy bot.
 _SLOW_COMMAND_SECONDS: Final = 1.0
 
+#: Where a close nobody typed reports to: the owner's DMs, since there is no
+#: channel it was asked for in. No Discord channel has this id.
+OWNER_DM: Final = 0
+
 
 @dataclass(frozen=True, slots=True)
 class SeasonClose:
@@ -55,12 +61,14 @@ class SeasonClose:
         channel_id: Where the owner asked for it.
         accounts: How many accounts were archived, or ``None`` if it failed.
         backup: Name of the backup file written first.
+        drawn: The last lottery draw as ``(winner, dollars, draw)``, if anyone entered.
     """
 
     season: int
     channel_id: int
     accounts: int | None
     backup: str
+    drawn: tuple[int, int, int] | None = None
 
 
 def _log_if_slow(ctx: commands.Context[commands.Bot]) -> None:
@@ -176,8 +184,26 @@ class FlyconomyBot(commands.Bot):
 
         await self.sync_commands()
 
+    async def new_year_close(self) -> int | None:
+        """Return the season to close because the year has turned, if there is one.
+
+        Only ever on January 1. A bot that was down all that day leaves the
+        season to ``$closeseason``, rather than wiping an economy people have
+        been playing in for days without anyone having asked.
+        """
+        today = datetime.datetime.now(ZoneInfo(self.settings.timezone)).date()
+        if not self.settings.season_auto_close or (today.month, today.day) != (1, 1):
+            return None
+        closing = economy.closing_season(today)
+        if await self.db.season_requested(closing) or not await self.db.net_worths(0):
+            return None
+        return closing
+
     async def _close_pending_season(self) -> SeasonClose | None:
-        """Back up the database and close a season, if the owner asked for one.
+        """Back up the database and close a season, if it was asked for or is over.
+
+        The lottery is drawn a last time first, so the pot goes to somebody
+        who held a ticket rather than to nobody.
 
         A failure is reported rather than raised: the wipe is one transaction,
         so the old season is intact, and a bot that will not start is worse
@@ -185,18 +211,27 @@ class FlyconomyBot(commands.Bot):
         """
         pending = await self.db.take_season_close()
         if pending is None:
-            return None
+            closing = await self.new_year_close()
+            if closing is None:
+                return None
+            pending = PendingClose(closing, OWNER_DM)
         # Timed, so a retry after a failed close never trusts an older backup.
         stamp = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
         backup = self.settings.database_path.with_name(f"season-{pending.season}-{stamp}.db")
         accounts: int | None = None
+        drawn: tuple[int, int, int] | None = None
         try:
             await self.db.back_up(backup)
+            entrants = await self.db.lottery_entrants()
+            if entrants:
+                draw = (await self.db.lottery_state()).draw
+                winner = random.SystemRandom().choice(entrants)
+                drawn = (winner, await self.db.award_lottery(winner), draw)
             accounts = await self.db.close_season(pending.season, time.time())
             log.info("Closed season %d: %d accounts archived", pending.season, accounts)
         except Exception:
             log.exception("Could not close season %d; nothing was wiped", pending.season)
-        return SeasonClose(pending.season, pending.channel_id, accounts, backup.name)
+        return SeasonClose(pending.season, pending.channel_id, accounts, backup.name, drawn)
 
     async def sync_commands(self) -> int:
         """Publish slash commands to Discord.

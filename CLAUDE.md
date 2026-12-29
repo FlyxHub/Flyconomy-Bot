@@ -318,12 +318,13 @@ $100,000 pot would decide a season everyone starts with $1,000. And `daily_payou
 today's interest could be paid twice. History is kept too: the graphs' queries start at the last
 close instead.
 
-**At New Year the bot asks for the close itself.** `Admin.close_at_new_year` runs a second past
-midnight and makes the same request the command does. It acts on January 1 only: a bot that was
-down all day leaves it to the owner, because by January 2 people are playing in an economy nobody
-asked to wipe. And a start that has just tried to close a season never tries again by itself, or a
-close that fails would restart the bot all day. `season_auto_close` turns it off, which undoing a
-close on January 1 needs.
+**At New Year nobody has to ask.** `FlyconomyBot.new_year_close` says whether the year has turned
+on an open season. Any start on January 1 checks it and closes the season there, and
+`Admin.season_loop` only restarts the bot a second past midnight so that a start happens. Nothing
+retries within a run, or a close that fails would restart the bot all day. It acts on January 1
+only, because by January 2 people are playing in an economy nobody asked to wipe.
+`season_auto_close` turns it off, which undoing a close on January 1 needs. The last lottery draw
+is made at startup too, after the backup, so there is no moment to bet between it and the wipe.
 
 **A sink is the safe direction.** `secure` is the counterweight added when robbery was driving
 people away from the games: it buys down the odds a `rob` against you lands, costs bank money,

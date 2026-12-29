@@ -934,13 +934,13 @@ nothing. To go ahead, name the year: `$closeseason 2026`. Through the end of
 January it closes the year before, so it works on either side of midnight on
 New Year's Eve.
 
-1. If anyone holds a ticket, the lottery draws one last time. With no entrants
-   the pot is destroyed, because it belongs to nobody.
-2. The bot restarts. The close runs as it starts, before any game, timer, or web
+1. The bot restarts. The close runs as it starts, before any game, timer, or web
    page is up, so nothing can be in play. Docker Compose brings the bot back on
    its own; anywhere else, start it again by hand.
-3. The database is copied to `season-<year>-<time>.db` beside the original. If
+2. The database is copied to `season-<year>-<time>.db` beside the original. If
    the copy fails, nothing is wiped.
+3. If anyone holds a ticket, the lottery draws one last time. With no entrants
+   the pot is destroyed, because it belongs to nobody.
 4. Every open bet, jackpot ante, match stake, tournament fee, and bounty goes
    back to whoever paid it, and the final standings are archived.
 5. Every balance, coin, miner, security level, and reset history is wiped, and

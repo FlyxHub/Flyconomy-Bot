@@ -12,14 +12,13 @@ import datetime
 import logging
 import random
 import re
-from typing import Final
 from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands, tasks
 
 from flyconomy import economy, embeds, events
-from flyconomy.bot import FlyconomyBot
+from flyconomy.bot import OWNER_DM, FlyconomyBot
 from flyconomy.cogs.base import BaseCog
 from flyconomy.cogs.events import Events
 from flyconomy.database import Database
@@ -31,10 +30,6 @@ log = logging.getLogger(__name__)
 #: rows worth purging by hand are the impossible ones, such as user 1, that no
 #: real member could ever own and that no member converter will resolve.
 _USER_REFERENCE = re.compile(r"<@!?(\d+)>|(\d+)")
-
-#: Where a close nobody typed reports to: the owner's DMs, since there is no
-#: channel it was asked for in. No Discord channel has this id.
-OWNER_DM: Final = 0
 
 
 def _parse_user(user: str) -> int:
@@ -76,8 +71,6 @@ class Admin(BaseCog, name="Admin"):
 
     async def cog_load(self) -> None:
         """Start the timer that ends the season at New Year."""
-        # Read now, because on_ready clears it once it has been reported.
-        self._just_tried = self.bot.season_close is not None
         # A second past, so a timer that fires a moment early is still in January.
         midnight = datetime.time(0, 0, 1, tzinfo=ZoneInfo(self.timezone))
         self.season_loop.change_interval(time=midnight)
@@ -261,8 +254,8 @@ class Admin(BaseCog, name="Admin"):
         """End the season: archive the standings, wipe the economy, start fresh.
 
         Bare, this only says what would happen. Naming the season is the
-        confirmation. The bot then runs a last lottery draw and restarts, and
-        the wipe happens as it starts up, when nothing can be in play -- see
+        confirmation. The bot then restarts, and the last lottery draw and the
+        wipe happen as it starts up, when nothing can be in play -- see
         :meth:`Database.close_season`.
 
         Args:
@@ -296,7 +289,7 @@ class Admin(BaseCog, name="Admin"):
             )
             return
 
-        if not await self._request_close(closing, ctx.channel.id):
+        if not await self.db.request_season_close(closing, ctx.channel.id):
             await ctx.send(f"Season {closing} is already closed.")
             return
         await ctx.send(
@@ -306,59 +299,19 @@ class Admin(BaseCog, name="Admin"):
         # In the background, so this command finishes before its bot goes away.
         self._restart = asyncio.create_task(self.bot.close())
 
-    async def _request_close(self, season: int, channel_id: int) -> bool:
-        """Draw the lottery a last time and ask for the close. The caller restarts the bot.
-
-        Returns:
-            ``False`` if that season is already closed.
-        """
-        cog = self.bot.get_cog("Lottery")
-        if cog is not None and (await self.db.lottery_state()).entrants:
-            await cog.run_draw()  # type: ignore[attr-defined]
-        return await self.db.request_season_close(season, channel_id)
-
-    # ----------------------------------------------------------- New Year --
-
-    async def close_at_new_year(self) -> None:
-        """Close last year's season if this is January 1 and nobody has yet.
-
-        Only ever on January 1. A bot that was down all that day leaves the
-        season to ``$closeseason``, rather than wiping an economy people have
-        been playing in for days without anyone having asked.
-        """
-        today = self.today()
-        if not self.settings.season_auto_close or (today.month, today.day) != (1, 1):
-            return
-        closing = economy.closing_season(today)
-        if await self.db.season_requested(closing) or not await self.db.net_worths(0):
-            return
-        if await self._request_close(closing, OWNER_DM):
-            log.info("Season %d is over; restarting to close it", closing)
-            # In the background, because closing the bot cancels this timer.
-            self._restart = asyncio.create_task(self.bot.close())
-
     @tasks.loop(hours=24)
     async def season_loop(self) -> None:
-        """Look for the New Year every midnight."""
+        """Restart the bot at New Year, because a season is closed as it starts."""
         try:
-            await self.close_at_new_year()
+            over = await self.bot.new_year_close() is not None
         except Exception:
-            # A failed run must not kill the loop, or next year is missed.
-            log.exception("Could not close the season; use the closeseason command")
-
-    @season_loop.before_loop
-    async def _before_season_loop(self) -> None:
-        """Wait for the gateway, then catch up if the bot was down at midnight."""
-        try:
-            await self.bot.wait_until_ready()
-        except RuntimeError:
-            log.debug("No gateway connection; the season timer will not run")
-            self.season_loop.cancel()
+            # A failed look must not kill the loop, or next year is missed.
+            log.exception("Could not tell whether the season is over")
             return
-        # A start that has just tried and failed must not try again, or the bot
-        # would restart all day. The owner has been told.
-        if not self._just_tried:
-            await self.season_loop.coro(self)
+        if over:
+            log.info("The season is over; restarting to close it")
+            # In the background, because closing the bot cancels this timer.
+            self._restart = asyncio.create_task(self.bot.close())
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -366,6 +319,9 @@ class Admin(BaseCog, name="Admin"):
         close, self.bot.season_close = self.bot.season_close, None
         if close is None:
             return
+        lottery = self.bot.get_cog("Lottery")
+        if close.drawn is not None and lottery is not None:
+            await lottery._announce_winner(*close.drawn)  # type: ignore[attr-defined]
         if close.accounts is None:
             await self._report(
                 close.channel_id,

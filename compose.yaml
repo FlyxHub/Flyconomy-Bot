@@ -33,6 +33,9 @@ services:
     # from .env) names an interface. Visitors sign in with Discord.
     ports:
       - "${FLYCONOMY_API_BIND:-127.0.0.1}:8765:8765"
+    # Python as PID 1 ignores SIGTERM, so every stop used to wait out the grace
+    # period below and end in a kill. SIGINT is Ctrl+C, which closes cleanly.
+    stop_signal: SIGINT
     stop_grace_period: 30s
     logging:
       driver: json-file
