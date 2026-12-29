@@ -337,7 +337,7 @@ class TestNewYear:
             fake = SimpleNamespace(datetime=Clock)
             monkeypatch.setattr("flyconomy.bot.datetime", fake)
 
-        pin(datetime.datetime(2027, 1, 1))
+        pin(datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC))
         return pin
 
     @pytest.fixture
@@ -356,10 +356,10 @@ class TestNewYear:
         assert (await db.get_account(ALICE)).bank == economy.STARTING_BANK + 5
 
     @pytest.mark.parametrize(
-        "moment", [(2026, 12, 31, 23, 59, 59), (2027, 1, 2), (2027, 1, 31), (2027, 6, 1)]
+        "moment", ["2026-12-31T23:59:59", "2027-01-02", "2027-01-31", "2027-06-01"]
     )
     async def test_no_other_day_closes_anything(self, bot, db, on, moment):
-        on(datetime.datetime(*moment))
+        on(datetime.datetime.fromisoformat(moment))
         await db.ensure_account(ALICE)
         assert await bot._close_pending_season() is None
         assert await db.find_account(ALICE) is not None
