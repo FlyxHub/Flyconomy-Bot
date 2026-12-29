@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import sqlite3
 from pathlib import Path
@@ -13,7 +14,7 @@ from discord.ext import commands
 
 from flyconomy import economy
 from flyconomy.bot import FlyconomyBot, SeasonClose
-from flyconomy.cogs.admin import Admin
+from flyconomy.cogs.admin import OWNER_DM, Admin
 from flyconomy.config import Settings
 from flyconomy.database import SEASON_TABLES, Database
 from tests.conftest import ALICE, BOB, CAROL
@@ -317,3 +318,107 @@ class TestCommand:
 
         assert "Nothing was wiped" in channels[42].sent[0][0]
         assert channels[7].sent == []
+
+
+class TestNewYear:
+    """The close nobody types."""
+
+    NEW_YEAR = datetime.date(2027, 1, 1)
+
+    @pytest.fixture
+    def cog(self, db, monkeypatch):
+        bot: Any = FakeAdminBot(
+            db, Settings(discord_token="placeholder", lottery_announce_channel_id=7)
+        )
+        bot.closed = 0
+        bot.season_close = None
+
+        async def shut_down() -> None:
+            bot.closed += 1
+
+        async def ready() -> None:
+            return
+
+        bot.close = shut_down
+        bot.wait_until_ready = ready
+        monkeypatch.setattr(Admin, "today", lambda _self: self.NEW_YEAR)
+        return Admin(bot)
+
+    async def test_midnight_asks_for_the_close_and_restarts(self, cog, db):
+        await db.ensure_account(ALICE)
+        await cog.close_at_new_year()
+        await cog._restart
+        assert cog.bot.closed == 1
+        # Untouched until the restart, like the command.
+        assert await db.find_account(ALICE) is not None
+        pending = await db.take_season_close()
+        assert (pending.season, pending.channel_id) == (SEASON, OWNER_DM)
+
+    @pytest.mark.parametrize("day", [(2026, 12, 31), (2027, 1, 2), (2027, 1, 31), (2027, 6, 1)])
+    async def test_no_other_day_closes_anything(self, cog, db, monkeypatch, day):
+        monkeypatch.setattr(Admin, "today", lambda _self: datetime.date(*day))
+        await db.ensure_account(ALICE)
+        await cog.close_at_new_year()
+        assert cog.bot.closed == 0
+        assert not await db.season_requested(day[0] - 1)
+        assert not await db.season_requested(SEASON)
+
+    async def test_a_season_already_closed_by_hand_is_left_alone(self, cog, db):
+        await close(db)
+        await db.add_bank(ALICE, 5)
+        await cog.close_at_new_year()
+        assert cog.bot.closed == 0
+        assert (await db.get_account(ALICE)).bank == economy.STARTING_BANK + 5
+
+    async def test_a_brand_new_bot_does_not_restart_itself(self, cog):
+        await cog.close_at_new_year()
+        assert cog.bot.closed == 0
+
+    async def test_it_can_be_turned_off(self, cog, db):
+        cog.bot.settings = Settings(discord_token="placeholder", season_auto_close=False)
+        await db.ensure_account(ALICE)
+        await cog.close_at_new_year()
+        assert cog.bot.closed == 0
+
+    @pytest.mark.parametrize("just_failed", [False, True])
+    async def test_a_late_start_catches_up_but_a_failed_close_is_not_retried(
+        self, cog, db, just_failed
+    ):
+        await db.ensure_account(ALICE)
+        if just_failed:
+            cog.bot.season_close = SeasonClose(SEASON, OWNER_DM, None, "season-2026.db")
+        await cog.cog_load()
+        try:
+            cog.bot.season_close = None  # on_ready has reported it.
+            for _ in range(50):
+                await asyncio.sleep(0.01)
+            assert cog.bot.closed == (0 if just_failed else 1)
+            # Either way next year is still on the timer.
+            assert cog.season_loop.next_iteration.time() == datetime.time(0, 0, 1)
+        finally:
+            await cog.cog_unload()
+
+    async def test_the_owner_is_told_in_a_dm_and_the_standings_are_posted(
+        self, cog, db, monkeypatch
+    ):
+        await db.get_account(BOB)
+        await close(db)
+        owner, channel = FakeChannel(), FakeChannel()
+
+        async def info() -> SimpleNamespace:
+            return SimpleNamespace(team=None, owner=SimpleNamespace(id=ALICE))
+
+        async def fetch_user(user_id: int) -> FakeChannel:
+            assert user_id == ALICE
+            return owner
+
+        async def resolve(channel_id: int) -> FakeChannel:
+            assert channel_id == 7
+            return channel
+
+        cog.bot.application_info, cog.bot.fetch_user = info, fetch_user
+        monkeypatch.setattr(cog, "resolve_channel", resolve)
+        cog.bot.season_close = SeasonClose(SEASON, OWNER_DM, 1, "season-2026.db")
+        await cog.on_ready()
+        assert "season-2026.db" in owner.sent[0][0]
+        assert channel.sent[0][1] is not None

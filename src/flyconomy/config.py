@@ -61,6 +61,13 @@ class Settings(BaseSettings):
             "the timezone setting."
         ),
     )
+    season_auto_close: bool = Field(
+        default=True,
+        description=(
+            "Close the season and wipe the economy at midnight on January 1, in the "
+            "timezone setting. Off, it waits for the closeseason command."
+        ),
+    )
     lottery_ticket_price: Annotated[int, Field(gt=0)] = Field(
         default=10_000,
         description="Cost of one lottery entry. Every member may hold one per draw.",

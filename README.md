@@ -422,6 +422,7 @@ working directory. Every variable is prefixed with `FLYCONOMY_`.
 | `FLYCONOMY_TIMEZONE` | No | `America/Chicago` | IANA timezone for embed timestamps, the daily interest, and the lottery draw time. |
 | `FLYCONOMY_LOG_LEVEL` | No | `INFO` | One of `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
 | `FLYCONOMY_MAX_DAILY_PAYOUT` | No | `10000` | Ceiling on one account's daily interest. This is what bounds a season. |
+| `FLYCONOMY_SEASON_AUTO_CLOSE` | No | `true` | Close the season and wipe the economy at midnight on January 1, in `FLYCONOMY_TIMEZONE`. See [Closing a season](#closing-a-season). |
 | `FLYCONOMY_DAILY_PAYOUT_TIME` | No | `08:00` | 24-hour clock time the daily interest is paid, in `FLYCONOMY_TIMEZONE`. |
 | `FLYCONOMY_LOTTERY_TICKET_PRICE` | No | `10000` | Cost of one lottery entry. |
 | `FLYCONOMY_LOTTERY_RAKE` | No | `0.25` | Share of the casino's net winnings added to the pot. |
@@ -922,7 +923,13 @@ number that decides how big the endgame gets.
 
 ### Closing a season
 
-`$closeseason` ends the season. On its own it says what would happen and changes
+The bot closes the season by itself at midnight on January 1. If it was down at
+midnight, it does so when it next starts, as long as it is still January 1.
+After that day it never closes one unasked. It messages the owner with the
+result. Set `FLYCONOMY_SEASON_AUTO_CLOSE=false` to close by hand only. Outside
+Docker Compose, something has to start the bot again after it shuts down.
+
+`$closeseason` ends the season by hand. On its own it says what would happen and changes
 nothing. To go ahead, name the year: `$closeseason 2026`. Through the end of
 January it closes the year before, so it works on either side of midnight on
 New Year's Eve.
@@ -940,13 +947,15 @@ New Year's Eve.
    Flyxcoin goes back to $10,000. Steps 4 and 5 are one transaction, so a crash
    cannot leave the economy half wiped.
 
-The bot then reports back where you ran the command, and posts the top ten to
+The bot then reports back where you ran the command, or to your DMs if it closed
+the season by itself, and posts the top ten to
 `FLYCONOMY_LOTTERY_ANNOUNCE_CHANNEL_ID`. Achievements, career stats, and past
 tournament results are kept. An account is created again, with $1,000, the next
 time its member plays.
 
 To undo a close, stop the bot, copy the backup over the database, and start it
-again. With Docker Compose:
+again. On January 1, set `FLYCONOMY_SEASON_AUTO_CLOSE=false` first, or the bot
+closes the restored season as soon as it starts. With Docker Compose:
 
 ```bash
 docker compose down

@@ -8,12 +8,15 @@ advertises itself to people who can never run it.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import random
 import re
+from typing import Final
+from zoneinfo import ZoneInfo
 
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from flyconomy import economy, embeds, events
 from flyconomy.bot import FlyconomyBot
@@ -28,6 +31,10 @@ log = logging.getLogger(__name__)
 #: rows worth purging by hand are the impossible ones, such as user 1, that no
 #: real member could ever own and that no member converter will resolve.
 _USER_REFERENCE = re.compile(r"<@!?(\d+)>|(\d+)")
+
+#: Where a close nobody typed reports to: the owner's DMs, since there is no
+#: channel it was asked for in. No Discord channel has this id.
+OWNER_DM: Final = 0
 
 
 def _parse_user(user: str) -> int:
@@ -66,6 +73,19 @@ class Admin(BaseCog, name="Admin"):
         if not await self.bot.is_owner(ctx.author):
             raise commands.NotOwner
         return True
+
+    async def cog_load(self) -> None:
+        """Start the timer that ends the season at New Year."""
+        # Read now, because on_ready clears it once it has been reported.
+        self._just_tried = self.bot.season_close is not None
+        # A second past, so a timer that fires a moment early is still in January.
+        midnight = datetime.time(0, 0, 1, tzinfo=ZoneInfo(self.timezone))
+        self.season_loop.change_interval(time=midnight)
+        self.season_loop.start()
+
+    async def cog_unload(self) -> None:
+        """Stop the timer when the extension is unloaded."""
+        self.season_loop.cancel()
 
     @commands.command(name="adminme")
     async def adminme(self, ctx: commands.Context[FlyconomyBot]) -> None:
@@ -276,10 +296,7 @@ class Admin(BaseCog, name="Admin"):
             )
             return
 
-        cog = self.bot.get_cog("Lottery")
-        if cog is not None and (await self.db.lottery_state()).entrants:
-            await cog.run_draw()  # type: ignore[attr-defined]
-        if not await self.db.request_season_close(closing, ctx.channel.id):
+        if not await self._request_close(closing, ctx.channel.id):
             await ctx.send(f"Season {closing} is already closed.")
             return
         await ctx.send(
@@ -288,6 +305,60 @@ class Admin(BaseCog, name="Admin"):
         )
         # In the background, so this command finishes before its bot goes away.
         self._restart = asyncio.create_task(self.bot.close())
+
+    async def _request_close(self, season: int, channel_id: int) -> bool:
+        """Draw the lottery a last time and ask for the close. The caller restarts the bot.
+
+        Returns:
+            ``False`` if that season is already closed.
+        """
+        cog = self.bot.get_cog("Lottery")
+        if cog is not None and (await self.db.lottery_state()).entrants:
+            await cog.run_draw()  # type: ignore[attr-defined]
+        return await self.db.request_season_close(season, channel_id)
+
+    # ----------------------------------------------------------- New Year --
+
+    async def close_at_new_year(self) -> None:
+        """Close last year's season if this is January 1 and nobody has yet.
+
+        Only ever on January 1. A bot that was down all that day leaves the
+        season to ``$closeseason``, rather than wiping an economy people have
+        been playing in for days without anyone having asked.
+        """
+        today = self.today()
+        if not self.settings.season_auto_close or (today.month, today.day) != (1, 1):
+            return
+        closing = economy.closing_season(today)
+        if await self.db.season_requested(closing) or not await self.db.net_worths(0):
+            return
+        if await self._request_close(closing, OWNER_DM):
+            log.info("Season %d is over; restarting to close it", closing)
+            # In the background, because closing the bot cancels this timer.
+            self._restart = asyncio.create_task(self.bot.close())
+
+    @tasks.loop(hours=24)
+    async def season_loop(self) -> None:
+        """Look for the New Year every midnight."""
+        try:
+            await self.close_at_new_year()
+        except Exception:
+            # A failed run must not kill the loop, or next year is missed.
+            log.exception("Could not close the season; use the closeseason command")
+
+    @season_loop.before_loop
+    async def _before_season_loop(self) -> None:
+        """Wait for the gateway, then catch up if the bot was down at midnight."""
+        try:
+            await self.bot.wait_until_ready()
+        except RuntimeError:
+            log.debug("No gateway connection; the season timer will not run")
+            self.season_loop.cancel()
+            return
+        # A start that has just tried and failed must not try again, or the bot
+        # would restart all day. The owner has been told.
+        if not self._just_tried:
+            await self.season_loop.coro(self)
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -322,14 +393,20 @@ class Admin(BaseCog, name="Admin"):
     async def _report(
         self, channel_id: int, content: str | None = None, *, embed: discord.Embed | None = None
     ) -> None:
-        """Post to a channel, best effort: the season has closed either way."""
-        channel = await self.resolve_channel(channel_id)
-        if channel is None:
-            return
+        """Post to a channel or the owner, best effort: the season has closed either way."""
+        channel: discord.abc.Messageable | None
         try:
+            if channel_id == OWNER_DM:
+                app = await self.bot.application_info()
+                owner = app.team.owner_id if app.team else app.owner.id
+                channel = await self.bot.fetch_user(owner) if owner else None
+            else:
+                channel = await self.resolve_channel(channel_id)
+            if channel is None:
+                return
             await channel.send(content, embed=embed)  # type: ignore[arg-type]
         except discord.HTTPException:
-            log.warning("Could not post the season close to channel %d", channel_id)
+            log.warning("Could not post the season close to %d", channel_id)
 
     @commands.command(name="pot")
     async def pot(
