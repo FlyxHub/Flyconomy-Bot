@@ -1663,12 +1663,13 @@ def table_state(table: Table) -> dict[str, object]:
             "crash_point": rocket.crash_point if done else None,
         }
     hand = table.game
+    dealer = hand.dealer if done else [hand.dealer_upcard]
     return common | {
         "game": "blackjack",
         "player": [str(card) for card in hand.player],
         "player_value": hand.player_value,
-        "dealer": [str(card) for card in hand.dealer] if done else [str(hand.dealer_upcard)],
-        "dealer_value": hand.dealer_value if done else None,
+        "dealer": [str(card) for card in dealer],
+        "dealer_value": blackjack.hand_value(dealer),
         "can_double": not done and hand.can_double,
     }
 

@@ -848,19 +848,24 @@ class TestCasinoTables:
         assert done["wallet"] == before - 100 + mines.payout(100, board.multiplier)
         assert "First Bet" in {a["name"] for a in done["unlocked"]}
 
-    async def test_the_dealers_hole_card_stays_down_until_the_hand_is_over(self, member, casino):
+    async def test_the_dealers_hole_card_stays_down_until_the_hand_is_over(
+        self, member, cog, casino
+    ):
         casino.rng = hand_with_a_turn()
 
         dealt = await (
             await member.post("/api/casino/deal", json={"game": "blackjack", "bet": 50})
         ).json()
         assert len(dealt["table"]["dealer"]) == 1
-        assert dealt["table"]["dealer_value"] is None
+        # The total is the face-up card's alone, or it would give the other away.
+        upcard = cog._tables[MEMBER].game.dealer_upcard
+        assert dealt["table"]["dealer_value"] == blackjack.card_value(upcard)
 
         stood = await (await member.post("/api/casino/move", json={"move": "stand"})).json()
 
         assert stood["table"]["finished"] is True
         assert len(stood["table"]["dealer"]) >= 2
+        assert stood["table"]["dealer_value"] == cog._tables[MEMBER].game.dealer_value
         assert stood["table"]["result"]
 
     async def test_the_crash_point_stays_secret_until_the_round_is_over(
