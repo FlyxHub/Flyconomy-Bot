@@ -197,7 +197,8 @@ async function act(action, more = {}) {
 // ------------------------------------------------------------ small pieces
 const COLOURS = ["--brass", "--clay", "--slate", "--moss", "--bone"];
 const colourOf = id => COLOURS[[...String(id)].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 997, 7) % COLOURS.length];
-const avatar = (id, name, big = "") => html`<i class="avatar ${big}" style="--c: var(${colourOf(id)})" aria-hidden="true">${[...String(name)][0]?.toUpperCase() ?? "?"}</i>`;
+// The letter stays underneath, for a member whose picture will not load.
+const avatar = (id, name, big = "") => html`<i class="avatar ${big}" style="--c: var(${colourOf(id)})" aria-hidden="true">${[...String(name)][0]?.toUpperCase() ?? "?"}<img src="/avatar/${id}" alt="" onerror="this.remove()"></i>`;
 // The pictures are rendered: a still and a clip for each game and section, plus
 // a few cut-outs the games play with. They are decoration: the words are beside them.
 const VERSION = new URL(document.currentScript.src).search;

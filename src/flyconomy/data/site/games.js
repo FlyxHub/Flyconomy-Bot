@@ -492,10 +492,10 @@ GAMES.jackpot = {
   acts: () => html`<button class="primary" id="go">Ante</button>`,
   mount() { $("go").onclick = () => play(async () => { apply(await post("/api/casino/jackpot", { ante: bet() })); say(`You're in with ${money(bet())}.`); }); },
   draw() {
-    const j = S.casino.jackpot, id = e => e.me ? me().id : e.name, inIt = j?.open && j.entrants.some(e => e.me);
+    const j = S.casino.jackpot, inIt = j?.open && j.entrants.some(e => e.me);
     count("pot", j?.pot ?? 0);
     $("jackpot-status").textContent = !j ? "No round open. Ante to start one, and it goes up in Discord for everyone." : j.open ? `Round ${j.round} is open.` : j.refunded ? `Only one player anted in round ${j.round}, so it was refunded.` : j.winner ? `${j.won ? "You" : j.winner} won round ${j.round}: ${money(j.paid)}.` : `Round ${j.round} is closed.`;
-    put($("entrants"), j?.entrants.map(e => html`<li class="${e.me ? "me" : ""}"><div class="person">${avatar(id(e), e.name)}<span class="name"><b>${e.me ? "You" : e.name}</b><small>${(e.chance * 100).toFixed(1)}% to win</small></span><b>${money(e.amount)}</b></div></li>`) ?? "");
+    put($("entrants"), j?.entrants.map(e => html`<li class="${e.me ? "me" : ""}"><div class="person">${avatar(e.id, e.name)}<span class="name"><b>${e.me ? "You" : e.name}</b><small>${(e.chance * 100).toFixed(1)}% to win</small></span><b>${money(e.amount)}</b></div></li>`) ?? "");
     $("betbox").hidden = $("go").hidden = Boolean(inIt);
     $("go").textContent = `${j?.open ? "Ante" : "Start a round with"} ${money(bet())}`;
     this.tick();

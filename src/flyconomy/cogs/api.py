@@ -318,6 +318,7 @@ class Api(BaseCog, name="Api"):
         for path in SITE_PATHS:
             app.router.add_get(path, index)
         app.router.add_get("/site/{name}", site_file)
+        app.router.add_get(r"/avatar/{id:\d{1,20}}", self.avatar)
         app.router.add_get("/login", self.login)
         app.router.add_get("/callback", self.callback)
         app.router.add_post("/logout", self.logout)
@@ -748,6 +749,21 @@ class Api(BaseCog, name="Api"):
             for e in entries
         ]
 
+    async def avatar(self, request: web.Request) -> web.Response:
+        """Send the browser to a member's Discord picture.
+
+        A redirect rather than an address in every list of names, so a new
+        picture needs no place in the JSON. A still one even for an animated
+        picture, since a page can hold dozens.
+        """
+        user = self.bot.get_user(int(request.match_info["id"]))
+        if user is None:
+            raise web.HTTPNotFound
+        picture = user.display_avatar.replace(size=128, format="png").url
+        return web.Response(
+            status=302, headers={"Location": picture, "Cache-Control": "private, max-age=3600"}
+        )
+
     async def overview(self, request: web.Request) -> web.Response:
         """The market, the lottery, and the leaderboards as they stand.
 
@@ -1060,6 +1076,7 @@ class Api(BaseCog, name="Api"):
             "pot": state.pot,
             "entrants": [
                 {
+                    "id": str(entry.user_id),
                     "name": self._name(entry.user_id),
                     "amount": entry.amount,
                     "chance": jackpot.win_chance(entry.amount, state.pot),

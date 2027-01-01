@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
+import discord
 import pytest
 from aiohttp import test_utils, web
 
@@ -225,6 +226,19 @@ class TestApi:
     )
     async def test_every_address_serves_the_page(self, client, path):
         assert (await client.get(path)).content_type == "text/html"
+
+    async def test_a_member_is_shown_by_their_discord_picture(self, bot, member):
+        moving = discord.Asset._from_avatar(None, OWNER, "a_moving")  # type: ignore[arg-type]
+        bot.users[OWNER].display_avatar = moving
+
+        sent = await member.get(f"/avatar/{OWNER}", allow_redirects=False)
+
+        assert sent.status == 302
+        assert sent.headers["Location"] == (
+            f"https://cdn.discordapp.com/avatars/{OWNER}/a_moving.png?size=128"
+        )
+        # Somebody who has left: the page keeps their letter.
+        assert (await member.get(f"/avatar/{ALICE}", allow_redirects=False)).status == 404
 
     async def test_every_game_has_a_picture(self, client):
         script = await (await client.get("/site/games.js")).text()
