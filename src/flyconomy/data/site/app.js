@@ -802,7 +802,7 @@ addEventListener("resize", () => { cancelAnimationFrame(resizing); resizing = re
 document.addEventListener("DOMContentLoaded", async () => {
   CITY.money = short;
   CITY.start();
-  if (localStorage.getItem("flyconomy.presenting")) document.body.classList.add("presenting");
+  if (localStorage.getItem("flyconomy.presenting") === "1") document.body.classList.add("presenting");
   let lost = false, last = 0, working = false;
   const look = async all => {
     working = true;
