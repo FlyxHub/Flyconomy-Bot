@@ -112,6 +112,7 @@ SITE_PATHS: Final = (
     "/economy",
     "/hall",
     "/shop",
+    "/owner",
     "/profile",
     "/profile/{id}",
     "/play",

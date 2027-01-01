@@ -277,7 +277,6 @@ td a b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { overflow-x: auto; }
 details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; }
 .owner { border: 1px dashed var(--bar); }
-.presenting .owner { display: none; }
 .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; margin-top: 12px; }
 .mini { display: grid; gap: 4px; margin-top: 8px; }
 .mini i { display: grid; place-items: center; aspect-ratio: 1; border-radius: 5px; background: var(--on); font-style: normal; font-size: 13px; color: var(--strong); }

@@ -216,6 +216,7 @@ class TestApi:
             "/economy",
             "/hall",
             "/shop",
+            "/owner",
             "/profile",
             "/profile/5",
             "/play",

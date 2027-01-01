@@ -313,13 +313,11 @@ no safer place to carry cash than Discord. So are wins and losses worth at least
 ones are left out so a busy page cannot flood the channel. The page's own list
 of what is going on shows them all, and starts empty when the bot restarts.
 
-You, the bot's owner, get three more things at the foot of **Economy**: buttons
-that do what `$market bull|bear|neutral` does, buttons that start a server event
-the way `$startevent` does, and every mines board in play with its mines face
-up. The bot leaves all of that out of what it sends a member, so there is
-nothing in the page for them to dig out. To show the page to someone over your
-shoulder, press **P** to put those tools away, and again to bring them back. The
-choice survives a reload. Someone who shares no server with the bot is turned
+You, the bot's owner, get one more page, **Owner**: buttons that do what
+`$market bull|bear|neutral` does, buttons that start a server event the way
+`$startevent` does, and every mines board in play with its mines face up. The
+bot leaves all of that out of what it sends a member, so there is nothing in the
+site for them to dig out. Someone who shares no server with the bot is turned
 away at sign-in.
 
 Behind every page is a city with one tower for each member, as tall as their net

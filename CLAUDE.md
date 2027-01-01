@@ -132,7 +132,7 @@ behind the session cookie. `Settings` refuses a plain-`http://` `dashboard_url` 
 loopback, since the cookie is only `Secure` over HTTPS; the tunnel in front is what speaks it, so
 the guard redirects on the proxy's `X-Forwarded-Proto` and sends HSTS. Three things are load-bearing.
 **A member's overview leaves out the regime, `ticks_left`, and the live mines boards on the
-server**; the page's presenting mode (P) only tidies the owner's tools away. The regime is what the
+server**; the page's own `/owner` address and menu link only tidy the owner's tools away. The regime is what the
 rule under Anti-abuse forbids anywhere a member can see, and a face-up board is a solved one, so
 hiding them in the browser would be no protection at all — `TestMemberView` in
 `tests/test_api.py` pins it. A new owner-only field goes behind `viewer.admin` in `overview`, not
@@ -154,7 +154,7 @@ points, or a season's would be megabytes. The
 countdowns read each scheduled job's own `tasks.Loop.next_iteration`, not the settings, so they
 can only show the time the bot will actually act. The live mines panel serves every board in
 play with its mines face up, read from `Gambling.live_mines` (a `WeakSet`, so a settled board needs
-no cleanup); it is the answer to a live round, so it folds away with the override when presenting.
+no cleanup); it is the answer to a live round, so it sits on `/owner` with the market buttons.
 
 `POST /api/act` is everything a member does on the site that is not a game: opening an account,
 mining, begging, upgrading, trading, titles, the tournament. Each calls what the command calls and

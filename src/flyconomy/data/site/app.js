@@ -484,7 +484,7 @@ PAGES.flyxcoin = {
 // ----------------------------------------------------------------- economy
 const PARTS = [["Banks", "var(--banks)", 1], ["Wallets", "var(--wallets)", 2], ["Flyxcoin", "var(--coins)", 3]];
 const BOARDS = { net_worth: "Net worth", wallet: "Wallets", crypto: "Flyxcoin" };
-let ranked = "net_worth", armed = null;
+let ranked = "net_worth";
 PAGES.economy = {
   title: "Economy",
   mount(main) {
@@ -494,16 +494,14 @@ PAGES.economy = {
       <section class="panel"><div class="head"><div><h2>Richest 10%</h2><p id="share-note"></p></div><b class="big sum" id="share"></b></div><div class="chart" id="share-chart"></div></section>
       <section class="panel"><div class="head"><h2>Ranking</h2><div class="tabs" id="boards" role="group" aria-label="Rank by"></div></div><div class="scroll" id="ranking"></div></section>
       <section class="panel" id="tournament"></section>
-      <section class="panel" id="bounties"></section>
-      <div id="owner"></div>`);
+      <section class="panel" id="bounties"></section>`);
     main.onclick = e => {
       const to = e.target.closest("[data-board]")?.dataset.board;
       if (to) { ranked = to; draw(); }
-      ownerClick(e);
     };
     if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
   },
-  unmount() { $("main").onclick = null; armed = null; },
+  unmount() { $("main").onclick = null; },
   draw() {
     const o = S.overview, e = o.economy, total = e.banks + e.wallets + e.coins;
     put($("notice"), eventNotice());
@@ -528,7 +526,6 @@ PAGES.economy = {
       ${t.standings.length ? html`<div class="scroll"><table><tr><th>Member</th><th class="num">Staked</th><th class="num">Up or down</th></tr>${t.standings.map(r => html`<tr class="${isMe(r.id) ? "me" : ""}"><td>${memberLink(r)}</td><td class="num">${fit(r.wagered)}${r.qualified ? "" : html`<br><small>not qualified yet</small>`}</td><td class="num"><b>${r.net > 0 ? "+" : ""}${fit(r.net)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has entered this week.</p>`}
       ${t.last ? html`<p style="margin-top: 14px">${t.last.winner ? html`Last week <b>${t.last.winner}</b> took ${money(t.last.paid)}.` : "Nobody qualified last week."}</p>` : ""}`);
     put($("bounties"), html`<h2>Bounties</h2>${o.bounties.open.length ? html`<p>Rob one of these members and collect what is on them. Post one with <b>/bounty</b> in Discord.</p><div class="scroll"><table>${o.bounties.open.map(r => html`<tr><td>${memberLink(r)}</td><td class="num"><b>${fit(r.amount)}</b></td></tr>`)}</table></div>` : html`<p class="empty">Nobody has a price on them. Post one with <b>/bounty</b> in Discord.</p>`}`);
-    if (o.viewer.admin) put($("owner"), ownerTools());
   },
   ranking(body) {
     const rows = S.overview.leaderboards[ranked], net = ranked === "net_worth";
@@ -550,14 +547,20 @@ function spark(points) {
   return new Markup(`<svg width="96" height="26" aria-hidden="true"><path d="${d}" fill="none" stroke="${trend(points)}" stroke-width="2" stroke-linejoin="round"/></svg>`);
 }
 
-// The owner's tools. The server sends none of what they need to anyone else.
+// ------------------------------------------------------------------- owner
+// The server sends none of what this page needs to anyone else.
 const RUNS = { bull: "bull run", bear: "bear run", calm: "calm market" };
 const EVENTS = { goldrush: "Gold Rush", charity: "Charity Drive", crimewave: "Crime Wave", drop: "Supply Drop" };
-let ownerSaid = ["", ""];
+let armed = null, ownerSaid = ["", ""];
+PAGES.owner = {
+  title: "Owner",
+  mount(main) { hero("Owner", "Only you can open this page."); main.onclick = ownerClick; },
+  unmount() { $("main").onclick = null; armed = null; ownerSaid = ["", ""]; },
+  draw() { put($("main"), ownerTools()); },
+};
 function ownerTools() {
   const { market, mines, event } = S.overview;
-  return html`<p class="empty" style="margin-top: 20px"><button class="plain" data-present data-k="present">${document.body.classList.contains("presenting") ? "Show owner tools" : "Hide owner tools"}</button></p>
-    <section class="panel owner"><h2>Steer the market</h2><p>${market.regime === "calm" ? "The market is calm." : `A ${RUNS[market.regime]} is on, with ${plural(market.ticks_left, "tick")} left.`} Only you can see this.</p>
+  return html`<section class="panel owner"><h2>Steer the market</h2><p>${market.regime === "calm" ? "The market is calm." : `A ${RUNS[market.regime]} is on, with ${plural(market.ticks_left, "tick")} left.`}</p>
       ${armed ? html`<div class="row" style="margin-top: 14px"><button data-k="cancel" data-disarm>Cancel</button><button class="primary" data-k="fire" data-fire>${armed === "calm" ? "Call off the run" : `Start a ${RUNS[armed]}`}</button></div>`
         : html`<div class="row" style="margin-top: 14px">${["bull", "bear", "calm"].map(run => html`<button data-arm="${run}" data-k="${run}" ${new Markup(market.regime === run ? "disabled" : "")}>${cap(RUNS[run])}</button>`)}</div>`}
       <h2 style="margin: 26px 0 8px">Start an event</h2><p>${event ? `${event.name} is on until ${when(event.ends, 24)}.` : "Nothing is on. It goes out in the announcement channel."}</p>
@@ -568,7 +571,6 @@ function ownerTools() {
 async function ownerClick(e) {
   const b = e.target.closest("button");
   if (!b) return;
-  if ("present" in b.dataset) return present(!document.body.classList.contains("presenting"));
   if (b.dataset.arm) { armed = b.dataset.arm; ownerSaid = ["", ""]; return draw(); }
   if ("disarm" in b.dataset) { armed = null; return draw(); }
   const run = "fire" in b.dataset ? post("/api/market", { direction: armed === "calm" ? "neutral" : armed }) : b.dataset.event ? post("/api/event", { event: b.dataset.event }) : null;
@@ -578,15 +580,6 @@ async function ownerClick(e) {
   await poll().catch(() => {});
   draw();
 }
-// P puts the owner's tools away, for showing the page to someone.
-function present(on) {
-  document.body.classList.toggle("presenting", on);
-  localStorage.setItem("flyconomy.presenting", on ? "1" : "");
-  draw();
-}
-document.addEventListener("keydown", e => {
-  if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, select") && S.overview?.viewer.admin) present(!document.body.classList.contains("presenting"));
-});
 
 // ------------------------------------------------------------ hall of fame
 let hall = null, season = null;
@@ -726,6 +719,7 @@ function route() {
   const [, first, second] = location.pathname.split("/");
   if (first === "play") return GAMES[second] ? ["play", second] : ["games", null];
   if (first === "profile") return ["profile", second ?? null];
+  if (first === "owner" && !S.overview.viewer.admin) return ["home", null];
   return [PAGES[first] && first !== "home" ? first : "home", null];
 }
 // Changes page under a crossfade where the browser has one.
@@ -766,7 +760,7 @@ function drawFrame() {
   const day = S.overview.day.open, moved = (price() - day) / day * 100, a = me().account;
   const link = (to, name, on, side = "") => html`<a href="${to}" data-k="${to}" ${new Markup(on ? 'aria-current="page"' : "")}>${name}${side}</a>`;
   const waiting = Object.keys(GAMES).filter(playingNow).length;
-  put($("links"), html`${link("/", "Home", page === "home")}${link("/play", "Games", page === "games" || page === "play", waiting ? html` <span class="live">Your turn</span>` : "")}${link("/flyxcoin", "Flyxcoin", page === "flyxcoin", html` <span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy", page === "economy")}${link("/shop", "Shop", page === "shop")}${link("/hall", "Hall of Fame", page === "hall")}`);
+  put($("links"), html`${link("/", "Home", page === "home")}${link("/play", "Games", page === "games" || page === "play", waiting ? html` <span class="live">Your turn</span>` : "")}${link("/flyxcoin", "Flyxcoin", page === "flyxcoin", html` <span class="${moved < 0 ? "down" : "up"}">${moved < 0 ? "" : "+"}${moved.toFixed(1)}%</span>`)}${link("/economy", "Economy", page === "economy")}${link("/shop", "Shop", page === "shop")}${link("/hall", "Hall of Fame", page === "hall")}${S.overview.viewer.admin ? link("/owner", "Owner", page === "owner") : ""}`);
   put($("card"), html`${a ? html`<span class="purse"><small>Wallet</small><b class="full" id="purse"></b><b class="brief" id="purse-short"></b></span><button data-cash="deposit" data-k="bar-deposit">Deposit</button>` : ""}<a class="face-link" href="/profile" data-k="me" aria-label="Your profile, ${me().name}" title="${me().name}">${avatar(me().id, me().name)}</a>`);
   if (a) { count("purse", a.wallet); count("purse-short", a.wallet, short); }
   CITY.people(S.overview.leaderboards.net_worth, me().id);
@@ -802,7 +796,6 @@ addEventListener("resize", () => { cancelAnimationFrame(resizing); resizing = re
 document.addEventListener("DOMContentLoaded", async () => {
   CITY.money = short;
   CITY.start();
-  if (localStorage.getItem("flyconomy.presenting") === "1") document.body.classList.add("presenting");
   let lost = false, last = 0, working = false;
   const look = async all => {
     working = true;
