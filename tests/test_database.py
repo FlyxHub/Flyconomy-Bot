@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import random
 
 import pytest
 
@@ -369,6 +370,82 @@ class TestLiveFlxPrice:
         await db.set_market(economy.MarketState(price=6_000))
         account = await db.get_account(ALICE)
         assert account.net_worth == economy.STARTING_BANK + 12_000
+
+
+class TestFlxProfit:
+    async def test_profit_is_measured_against_average_cost(self, db: Database):
+        await db.add_bank(ALICE, 100_000)
+        await db.set_market(economy.MarketState(price=8_000))
+        await db.buy_crypto(ALICE, 2, DAY, 100)
+        await db.set_market(economy.MarketState(price=11_000))
+        await db.buy_crypto(ALICE, 1, DAY, 100)
+        account = await db.get_account(ALICE)
+        assert (account.flx_basis, account.flx_unrealized) == (27_000, 6_000)
+
+        await db.sell_crypto(ALICE, 1)
+
+        account = await db.get_account(ALICE)
+        assert (account.flx_basis, account.flx_realized) == (18_000, 2_000)
+        assert account.flx_unrealized == 4_000
+
+    async def test_mined_coins_cost_nothing(self, db: Database):
+        await db.add_crypto(ALICE, 2)
+        await db.sell_crypto(ALICE, 1)
+        account = await db.get_account(ALICE)
+        assert account.flx_basis == 0
+        assert account.flx_realized == account.flx_unrealized == economy.FLX_PRICE
+
+    async def test_sent_coins_take_their_cost_along(self, db: Database):
+        await db.add_bank(ALICE, 30_000)
+        await db.buy_crypto(ALICE, 3, DAY, 100)
+        await db.transfer_crypto(ALICE, BOB, 1)
+        sender, recipient = await db.get_account(ALICE), await db.get_account(BOB)
+        assert (sender.flx_basis, recipient.flx_basis) == (20_000, 10_000)
+        assert sender.flx_realized == recipient.flx_realized == 0
+
+    async def test_a_refused_trade_records_nothing(self, db: Database):
+        await db.add_crypto(ALICE, 1)
+        for refused in (db.buy_crypto(ALICE, 50, DAY, 100), db.sell_crypto(ALICE, 2)):
+            with pytest.raises(InsufficientFundsError):
+                await refused
+        account = await db.get_account(ALICE)
+        assert (account.flx_basis, account.flx_realized) == (0, 0)
+
+    async def test_a_reset_starts_the_record_over(self, db: Database):
+        await db.add_bank(ALICE, 20_000)
+        await db.buy_crypto(ALICE, 2, DAY, 100)
+        await db.sell_crypto(ALICE, 1)
+        await db.reset_account(ALICE, 0.0)
+        account = await db.get_account(ALICE)
+        assert (account.flx_basis, account.flx_realized) == (0, 0)
+
+    async def test_the_books_balance_to_the_dollar(self, db: Database):
+        """Profit is cash out less cash in, whatever happened in between."""
+        rng = random.Random(7)
+        for user in (ALICE, BOB):
+            await db.add_bank(user, 10_000_000)
+        before = [(await db.get_account(u)).bank for u in (ALICE, BOB)]
+        for _ in range(300):
+            user, other = rng.sample((ALICE, BOB), 2)
+            await db.set_market(economy.MarketState(price=rng.randint(5_000, 20_000)))
+            held = (await db.get_account(user)).crypto
+            move = rng.choice(("buy", "mine", "sell", "send"))
+            if move == "buy":
+                await db.buy_crypto(user, rng.randint(1, 7), DAY, 10_000)
+            elif move == "mine":
+                await db.add_crypto(user, 1)
+            elif held and move == "sell":
+                await db.sell_crypto(user, rng.randint(1, held))
+            elif held and move == "send":
+                await db.transfer_crypto(user, other, rng.randint(1, held))
+
+        accounts = [await db.get_account(u) for u in (ALICE, BOB)]
+        cash = sum(a.bank for a in accounts) - sum(before)
+        assert sum(a.flx_realized - a.flx_basis for a in accounts) == cash
+        for account in accounts:
+            if account.crypto:
+                await db.add_crypto(account.user_id, -account.crypto)
+            assert (await db.get_account(account.user_id)).flx_basis == 0
 
 
 class TestPeerTransfers:

@@ -49,8 +49,10 @@ market's regime plus the daily Flyxcoin buying ledger one in migration 11, and t
 dashboard's price and balance history two in migration 12, and held one-player board stakes
 one in migration 13, bounties one in migration 14, the weekly tournament two in
 migration 15, achievements two (`career`, `achievements`) in migration 16, and closed seasons
-two (`seasons`, `season_standings`) in migration 17, and worn titles one in migration 18; the
-`bank` table is still untouched. A
+two (`seasons`, `season_standings`) in migration 17, and worn titles one in migration 18, and
+what each member's Flyxcoin cost one (`flx_basis`) in migration 19; the
+`bank` table is still untouched. Anything that moves coins has to move their cost in the same
+transaction (`_add_basis`, `_take_basis`), or the profit it reports drifts. A
 member with no `security` row is level 0, so that migration writes no rows at all — a per-member
 level that defaults to zero needs a table and a `LEFT JOIN`, not a sixth column on `bank`.
 Head-to-head games share `MatchView` (escrow settlement) and `MatchChallengeView` (the offer) in

@@ -472,7 +472,9 @@ PAGES.flyxcoin = {
       put($("price-change"), html`${change(now, points[0][1])} ${rangeWords()}`);
       chart($("price-chart"), { label: `Flyxcoin price ${rangeWords()}, now ${money(now)}`, height: 300, from: points[0][1], series: [{ colour: trend(points), points }] });
     });
-    put($("position"), html`<h2>Your position</h2><div class="offer">${shot("flyxcoin")}${a?.crypto ? html`<div class="stats"><div>Coins<b>${whole(a.crypto)}</b></div><div>Worth<b>${money(a.crypto * now)}</b></div><div>Of your net worth<b>${worth() ? Math.round(a.crypto * now / worth() * 100) : 0}%</b></div><div>Buys left today<b>${whole(me().flx_left)}</b></div></div>` : html`<p class="empty">You hold no coins. Buy some, or mine for them.</p>`}</div>`);
+    const made = n => html`<b class="${n ? n > 0 ? "up" : "down" : ""}">${n > 0 ? "+" : ""}${money(n)}</b>`;
+    put($("position"), html`<h2>Your position</h2><div class="offer">${shot("flyxcoin")}${a?.crypto ? html`<div class="stats"><div>Coins<b>${whole(a.crypto)}</b></div><div>Worth<b>${money(a.crypto * now)}</b></div><div>Of your net worth<b>${worth() ? Math.round(a.crypto * now / worth() * 100) : 0}%</b></div><div>Buys left today<b>${whole(me().flx_left)}</b></div></div>` : html`<p class="empty">You hold no coins. Buy some, or mine for them.</p>`}</div>
+      ${a && (a.crypto || me().flx_realized) ? html`<div class="stats" style="margin-top: 18px">${a.crypto ? html`<div>Average cost<b>${money(me().flx_basis / a.crypto)}</b></div><div>Profit if sold now${made(a.crypto * now - me().flx_basis)}</div>` : ""}<div>Profit from sales${made(me().flx_realized)}</div></div><p style="margin-top: 12px; font-size: 14px">Mined coins cost nothing. Coins sent to you keep what the sender paid.</p>` : ""}`);
     put($("market"), html`<h2>Market</h2><div class="stats"><div>High in 24 hours<b>${money(o.day.high)}</b></div><div>Low in 24 hours<b>${money(o.day.low)}</b></div><div>In circulation<b>${plural(o.circulating, "coin")}</b></div><div>All coins worth<b>${money(o.circulating * now)}</b></div><div>Next price in<b data-clock="tick"></b></div></div>`);
   },
   aside() {

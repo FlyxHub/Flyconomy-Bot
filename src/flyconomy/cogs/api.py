@@ -654,6 +654,8 @@ class Api(BaseCog, name="Api"):
             "beg_wait": begging.cooldown_left(begging.beg, user_id)
             if isinstance(begging, Economy)
             else 0.0,
+            "flx_basis": account.flx_basis,
+            "flx_realized": account.flx_realized,
             "flx_cap": cap,
             "flx_left": economy.flx_buy_allowance(bought, cap),
             "in_tournament": await self.db.tournament_entry(

@@ -549,6 +549,16 @@ def flx_cost(amount: int, price: int = FLX_PRICE) -> int:
     return amount * price
 
 
+def flx_cost_share(cost: int, held: int, amount: int) -> int:
+    """Return how much of what ``held`` coins cost goes with ``amount`` of them.
+
+    Average cost: every coin in a holding cost the same, whenever it was
+    bought. The last coins out take whatever rounding left behind, so an empty
+    holding always cost nothing.
+    """
+    return cost * amount // held
+
+
 def affordable_flx(bank: int, price: int = FLX_PRICE) -> int:
     """Return the most Flyxcoin that ``bank`` dollars can buy at ``price``."""
     return bank // price

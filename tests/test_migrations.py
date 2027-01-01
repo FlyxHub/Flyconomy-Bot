@@ -113,6 +113,20 @@ async def test_published_guide_messages_survive_a_reopen(db_path):
     assert (posts[0].message_id, posts[0].checksum) == (99, "abc")
 
 
+async def test_coins_already_held_count_as_bought_at_the_upgrade(db_path):
+    # What they really cost was never kept, and zero would call it all profit.
+    make_v1_database(db_path, [(0, 0, 3, 0, ALICE)])
+    database = await Database.connect(db_path)
+    try:
+        account = await database.get_account(ALICE)
+    finally:
+        await database.close()
+
+    assert account.crypto == 3
+    assert account.flx_basis == 3 * account.flx_price
+    assert account.flx_unrealized == 0
+
+
 async def test_migrating_records_the_schema_version(db_path):
     make_v1_database(db_path, [])
     database = await Database.connect(db_path)

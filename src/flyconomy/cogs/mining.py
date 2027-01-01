@@ -147,6 +147,12 @@ class Mining(BaseCog, name="Flyxcoin"):
         proceeds = await self.db.sell_crypto(ctx.author.id, amount)
         await ctx.send(f"You sold {amount:,} Flyxcoin for {embeds.money(proceeds)}")
 
+    @flx.command(name="pnl")  # type: ignore[arg-type]
+    async def flx_pnl(self, ctx: commands.Context[FlyconomyBot]) -> None:
+        """Show what your Flyxcoin cost and how much you have made on it."""
+        account = await self.db.get_account(ctx.author.id)
+        await ctx.send(embed=embeds.flx_pnl_embed(account, ctx.author, self.timezone))
+
     @flx.command(name="send")  # type: ignore[arg-type]
     @app_commands.describe(member="Who receives the coins.", amount="Coins to send.")
     async def flx_send(

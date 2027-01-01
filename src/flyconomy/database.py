@@ -34,7 +34,7 @@ from flyconomy.errors import DailyBuyLimitError, InsufficientFundsError
 log = logging.getLogger(__name__)
 
 #: Schema version this build expects. Bump it and add a migration below.
-SCHEMA_VERSION: Final = 18
+SCHEMA_VERSION: Final = 19
 
 #: Balance columns that may be adjusted. Values are interpolated into SQL, so
 #: every caller is checked against this set first.
@@ -56,6 +56,7 @@ SEASON_TABLES: Final[tuple[str, ...]] = (
     "security",
     "resets",
     "flx_purchases",
+    "flx_basis",
     "wagers",
     "escrow",
     "jackpot_entries",
@@ -89,6 +90,8 @@ class Account:
         security: Wallet security level, where ``0`` means the wallet is
             undefended. Higher levels lower the odds a ``rob`` against it lands.
         flx_price: The live Flyxcoin price at the moment this account was read.
+        flx_basis: What the Flyxcoin held cost in all. Mined coins cost nothing.
+        flx_realized: Profit, or loss if negative, on the Flyxcoin sold so far.
     """
 
     user_id: int
@@ -98,11 +101,18 @@ class Account:
     miner: int
     security: int
     flx_price: int
+    flx_basis: int = 0
+    flx_realized: int = 0
 
     @property
     def net_worth(self) -> int:
         """Total value of the account in dollars, at the price it was read."""
         return economy.net_worth(self.wallet, self.bank, self.crypto, self.flx_price)
+
+    @property
+    def flx_unrealized(self) -> int:
+        """Profit, or loss if negative, if every coin were sold at the price it was read."""
+        return economy.flx_cost(self.crypto, self.flx_price) - self.flx_basis
 
 
 @dataclass(frozen=True, slots=True)
@@ -567,9 +577,11 @@ class Database:
         """Return a member's account, or ``None`` when they have never played."""
         async with self._reader.execute(
             "SELECT b.wallet, b.bank, b.crypto, b.miner, m.price AS flx_price, "
-            "COALESCE(s.level, 0) AS security "
+            "COALESCE(s.level, 0) AS security, "
+            "COALESCE(f.cost, 0) AS flx_basis, COALESCE(f.realized, 0) AS flx_realized "
             "FROM bank b JOIN market m ON m.id = 1 "
             "LEFT JOIN security s ON s.user = b.user "
+            "LEFT JOIN flx_basis f ON f.user = b.user "
             "WHERE b.user = ?",
             (user_id,),
         ) as cursor:
@@ -584,6 +596,8 @@ class Database:
             miner=row["miner"],
             security=row["security"],
             flx_price=row["flx_price"],
+            flx_basis=row["flx_basis"],
+            flx_realized=row["flx_realized"],
         )
 
     async def ensure_account(self, user_id: int) -> None:
@@ -1453,6 +1467,8 @@ class Database:
                 raise InsufficientFundsError(
                     await self._read_column(db, user_id, column), abs(amount), currency
                 )
+            if column == "crypto" and amount < 0:
+                await self._take_basis(db, user_id, -amount)
 
     @staticmethod
     async def _read_column(db: aiosqlite.Connection, user_id: int, column: str) -> int:
@@ -1505,8 +1521,25 @@ class Database:
             if cursor.rowcount == 0:
                 raise InsufficientFundsError(await self._read_column(db, user_id, source), amount)
 
+    async def _take_basis(self, db: aiosqlite.Connection, user_id: int, amount: int) -> int:
+        """Take the cost of coins that have just left a holding, and return it."""
+        async with db.execute(
+            "SELECT b.crypto, f.cost FROM bank b JOIN flx_basis f ON f.user = b.user "
+            "WHERE b.user = ?",
+            (user_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row is None:
+            return 0
+        share = economy.flx_cost_share(int(row["cost"]), int(row["crypto"]) + amount, amount)
+        await _add_basis(db, user_id, cost=-share)
+        return share
+
     async def transfer_crypto(self, sender_id: int, recipient_id: int, amount: int) -> None:
-        """Move Flyxcoin from one member to another.
+        """Move Flyxcoin from one member to another, along with what it cost.
+
+        The cost goes with the coins so that sending them is never a profit or
+        a loss, and passing them around cannot invent one.
 
         Args:
             sender_id: Member sending the coins.
@@ -1535,6 +1568,7 @@ class Database:
             await db.execute(
                 "UPDATE bank SET crypto = crypto + ? WHERE user = ?", (amount, recipient_id)
             )
+            await _add_basis(db, recipient_id, cost=await self._take_basis(db, sender_id, amount))
 
     async def steal(self, thief_id: int, victim_id: int, amount: int) -> int:
         """Move wallet cash from a victim to a thief, and pay out any bounty.
@@ -1874,6 +1908,7 @@ class Database:
                 "ON CONFLICT(day, user) DO UPDATE SET coins = coins + excluded.coins",
                 (day, user_id, amount),
             )
+            await _add_basis(db, user_id, cost=cost)
         self._note("bought", user_id, amount)
         return cost
 
@@ -1907,6 +1942,8 @@ class Database:
                 raise InsufficientFundsError(
                     await self._read_column(db, user_id, "crypto"), amount, "Flyxcoin"
                 )
+            cost = await self._take_basis(db, user_id, amount)
+            await _add_basis(db, user_id, realized=proceeds - cost)
         self._note("sold", user_id, amount)
         return proceeds
 
@@ -2732,6 +2769,7 @@ class Database:
         account = await db.execute("DELETE FROM bank WHERE user = ?", (user_id,))
         removed = account.rowcount > 0
         await db.execute("DELETE FROM security WHERE user = ?", (user_id,))
+        await db.execute("DELETE FROM flx_basis WHERE user = ?", (user_id,))
         entries = await db.execute("DELETE FROM lottery_entries WHERE user = ?", (user_id,))
         antes = await db.execute("DELETE FROM jackpot_entries WHERE user = ?", (user_id,))
         await db.execute("DELETE FROM wagers WHERE user = ?", (user_id,))
@@ -2758,6 +2796,18 @@ class Database:
             jackpot_entries=max(antes.rowcount, 0),
             escrow_holds=len(held),
         )
+
+
+async def _add_basis(
+    db: aiosqlite.Connection, user_id: int, *, cost: int = 0, realized: int = 0
+) -> None:
+    """Add to what a member's Flyxcoin cost, and to their profit on sales."""
+    await db.execute(
+        "INSERT INTO flx_basis (user, cost, realized) VALUES (?, ?, ?) "
+        "ON CONFLICT (user) DO UPDATE SET "
+        "cost = cost + excluded.cost, realized = realized + excluded.realized",
+        (user_id, cost, realized),
+    )
 
 
 async def _add_career(db: aiosqlite.Connection, user_id: int, **amounts: int) -> None:
@@ -3214,6 +3264,27 @@ async def _migration_18_titles(db: aiosqlite.Connection) -> None:
     )
 
 
+async def _migration_19_flx_basis(db: aiosqlite.Connection) -> None:
+    """Add what each member's Flyxcoin cost, and their profit on what they sold.
+
+    The ``bank`` table is untouched. What coins already held were bought for
+    was never kept, so they count as bought now: their profit starts at zero
+    rather than at their whole value.
+    """
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS flx_basis ("
+        "  user INTEGER PRIMARY KEY,"
+        "  cost INTEGER NOT NULL,"
+        "  realized INTEGER NOT NULL"
+        ")"
+    )
+    await db.execute(
+        "INSERT INTO flx_basis (user, cost, realized) "
+        "SELECT b.user, b.crypto * m.price, 0 FROM bank b JOIN market m ON m.id = 1 "
+        "WHERE b.crypto > 0 ON CONFLICT DO NOTHING"
+    )
+
+
 _MIGRATIONS: Final = {
     1: _migration_1_base_schema,
     2: _migration_2_unique_user,
@@ -3233,4 +3304,5 @@ _MIGRATIONS: Final = {
     16: _migration_16_achievements,
     17: _migration_17_seasons,
     18: _migration_18_titles,
+    19: _migration_19_flx_basis,
 }

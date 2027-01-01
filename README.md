@@ -275,7 +275,7 @@ can do in chat, from the same account.
   mine and beg. Beside it are the leaderboard and what everyone else is up to.
   Someone with no account can open one here.
 - **Flyxcoin** is the market: the price over a day, a week, a month, or the
-  season, your position, and a panel that buys and sells at the same price and
+  season, your position and profit, and a panel that buys and sells at the same price and
   daily limit as `/flx buy` and `/flx sell`.
 - **Economy** charts all the money on the server, split into banks, wallets, and
   Flyxcoin, and the share held by the richest 10%. Below them are the
@@ -480,6 +480,7 @@ mentioning the bot works as a prefix too.
 | `flx buy [amount]` | Buys Flyxcoin with bank money, up to 100 a day. Defaults to as many as you can afford within that. |
 | `flx sell [amount]` | Sells Flyxcoin into your bank. Defaults to everything you hold. |
 | `flx send <member> <amount>` | Sends Flyxcoin to another member. |
+| `flx pnl` | Shows what your Flyxcoin cost, your profit if you sold it now, and your profit from sales this season. Uses average cost: mined coins cost nothing, and sent coins keep what the sender paid. |
 
 As a slash command, the bare `flx` form is `/flx info`.
 

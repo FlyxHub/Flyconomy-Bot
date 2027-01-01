@@ -292,6 +292,27 @@ def circulation_embed(
     return embed
 
 
+def flx_pnl_embed(account: Account, user: discord.abc.User, timezone: str) -> discord.Embed:
+    """Build the embed shown by ``flx pnl``: what a member's coins cost and have made."""
+    embed = discord.Embed(
+        title=f"{user.display_name}'s Flyxcoin profit", color=BRAND_COLOR, timestamp=now(timezone)
+    )
+    held = coins(account.crypto)
+    if account.crypto:
+        held += f", bought at {money(round(account.flx_basis / account.crypto))} each on average"
+    embed.add_field(name="Holding:", value=held, inline=False)
+    embed.add_field(name="Cost:", value=money(account.flx_basis))
+    embed.add_field(
+        name="Worth now:", value=money(economy.flx_cost(account.crypto, account.flx_price))
+    )
+    embed.add_field(
+        name="Profit if sold now:", value=signed_money(account.flx_unrealized), inline=False
+    )
+    embed.add_field(name="Profit from sales this season:", value=signed_money(account.flx_realized))
+    embed.set_footer(text="Mined coins cost nothing.")
+    return embed
+
+
 def daily_interest_embed(paid: DailyPayout, rate: float, cap: int, timezone: str) -> discord.Embed:
     """Build the embed announcing that the day's interest has been paid.
 

@@ -953,6 +953,24 @@ class TestFlyxcoinMarket:
         assert account.crypto == 0
         assert account.bank == economy.STARTING_BANK + 30_000
 
+    async def test_pnl_shows_cost_and_profit(self, db, settings, ctx):
+        cog = Mining(FakeBot(db, settings))
+        await db.add_bank(ALICE, 20_000)
+        await db.buy_crypto(ALICE, 2, "2027-01-01", 100)
+        await db.set_market(economy.MarketState(price=9_000))
+        await db.sell_crypto(ALICE, 1)
+
+        await cog.flx_pnl.callback(cog, ctx)
+
+        shown = [field.value for field in ctx.embeds[-1].fields]
+        assert shown == [
+            "1, bought at $10,000 each on average",
+            "$10,000",
+            "$9,000",
+            "-$1,000",
+            "-$1,000",
+        ]
+
     async def test_selling_nothing_says_so(self, db, settings, ctx):
         cog = Mining(FakeBot(db, settings))
 

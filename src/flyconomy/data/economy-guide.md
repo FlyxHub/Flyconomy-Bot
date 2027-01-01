@@ -105,10 +105,11 @@ hour for free — the only income that keeps earning while you sleep.
 
 ## The market
 
-- `/flx info` — the live price, the total in circulation, what it is all worth, and who holds the most. Plain `$flx` does the same.
+- `/flx info` — the live price, how much is in circulation, and who holds the most.
 - `/flx buy [amount]` — buys at the current price, from your bank.
 - `/flx sell [amount]` — sells at the current price, into your bank.
 - `/flx send @someone <amount>` — hand coins to another member.
+- `/flx pnl` — what your coins cost and what you have made. Mined coins cost $0.
 
 The price moves every 5 minutes, drifting up to 3% a tick and pulled back toward
 $10,000 — it almost always sits between $9,000 and $11,000.
@@ -128,7 +129,7 @@ a bear while it is down. Sit through either and you end up where you started.
 **You can buy at most 100 Flyxcoin a day**, resetting at midnight. Selling and
 sending are unlimited.
 
--# Flyxcoin can't be robbed — only cash can. Coins are the safest place to park a fortune, if you can stomach the price moving.
+-# Flyxcoin can't be robbed — only cash can. The safest place for a fortune, price swings aside.
 
 ════════════════════════════════════ 4 of 9 ════════════════════════════════════
 
@@ -326,7 +327,7 @@ BANKING     /balance  /deposit  /withdraw  /pay  /leaderboard  /wallets
 INCOME      /beg  /mine  /upgrade  /event  (interest is automatic)
 DEFENCE     /secure
 ROBBERY     /rob @member  /bounty  /bounties
-FLYXCOIN    /flx info  /flx buy  /flx sell  /flx send
+FLYXCOIN    /flx info  /flx buy  /flx sell  /flx send  /flx pnl
 CASINO      /coinflip  /dice  /rps  /roulette  /slots  /war
             /blackjack  /crash  /mines  /derby  /heist
 TOGETHER    /jackpot  /tictactoe  /tournament  /lottery info  /lottery enter
