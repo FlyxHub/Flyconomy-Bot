@@ -164,6 +164,23 @@ def test_either_side_of_new_year_closes_the_same_season(today, season):
     assert economy.closing_season(today) == season
 
 
+@pytest.fixture
+def on(monkeypatch):
+    """Set the clock the bot reads."""
+
+    def pin(moment: datetime.datetime) -> None:
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return moment.replace(tzinfo=tz or datetime.UTC)
+
+        fake = SimpleNamespace(datetime=Clock)
+        monkeypatch.setattr("flyconomy.bot.datetime", fake)
+
+    pin(datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC))
+    return pin
+
+
 class TestStartup:
     """The half that runs in ``setup_hook``, before any cog has loaded."""
 
@@ -173,7 +190,8 @@ class TestStartup:
         bot.db = db
         return bot
 
-    async def test_an_ordinary_start_closes_nothing(self, bot, db, db_path):
+    async def test_an_ordinary_start_closes_nothing(self, bot, db, db_path, on):
+        on(datetime.datetime(2026, 6, 1, tzinfo=datetime.UTC))
         await db.ensure_account(ALICE)
         assert await bot._close_pending_season() is None
         assert await db.find_account(ALICE) is not None
@@ -323,22 +341,6 @@ class TestCommand:
 
 class TestNewYear:
     """The close nobody types."""
-
-    @pytest.fixture
-    def on(self, monkeypatch):
-        """Set the clock the bot reads."""
-
-        def pin(moment: datetime.datetime) -> None:
-            class Clock(datetime.datetime):
-                @classmethod
-                def now(cls, tz=None):
-                    return moment.replace(tzinfo=tz or datetime.UTC)
-
-            fake = SimpleNamespace(datetime=Clock)
-            monkeypatch.setattr("flyconomy.bot.datetime", fake)
-
-        pin(datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC))
-        return pin
 
     @pytest.fixture
     async def bot(self, db, db_path, on) -> FlyconomyBot:
